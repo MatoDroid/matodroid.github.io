@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VRT Slovensko – návrh trasy</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css">
+<style>
+  html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; }
+  #app { display: flex; height: 100%; }
+  #map { flex: 1; }
+  #panel { width: 320px; padding: 12px 14px; overflow-y: auto; background: #f7f7f5; border-left: 1px solid #ddd; box-sizing: border-box; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #666; margin: 16px 0 6px; }
+  p.hint { color: #555; margin: 0 0 8px; font-size: 13px; }
+  button { font: inherit; padding: 5px 10px; margin: 0 4px 6px 0; border: 1px solid #bbb; background: #fff; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #eef; }
+  button.primary { background: #c0392b; color: #fff; border-color: #a93226; }
+  button.primary:hover { background: #a93226; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 3px 0; border-bottom: 1px solid #e4e4e4; }
+  td:last-child { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  label { display: block; font-size: 13px; margin: 4px 0; }
+  input[type=number] { width: 70px; }
+  #profile { width: 100%; height: 160px; background: #fff; border: 1px solid #ddd; margin-top: 6px; }
+  #status { font-size: 12px; color: #666; min-height: 1em; }
+  .warn { color: #c0392b; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+  <div id="panel">
+    <h1>VRT Slovensko – návrh trasy</h1>
+    <p class="hint">Kliknite na <b>Kresliť trasu</b>, potom klikaním pridávajte body. Dvojklik alebo klik na posledný bod ukončí kreslenie. Body môžete neskôr ťahať (tlačidlo Upraviť).</p>
+
+    <button class="primary" id="btnDraw">Kresliť trasu</button>
+    <button id="btnEdit">Upraviť</button>
+    <button id="btnClear">Zmazať všetko</button>
+
+    <h2>Parametre</h2>
+    <label>Návrhová rýchlosť <input type="number" id="speed" value="300" step="10"> km/h</label>
+    <label>Max. sklon <input type="number" id="maxGrade" value="25" step="1"> ‰</label>
+
+    <h2>Trasa</h2>
+    <table id="stats">
+      <tr><td>Počet trás</td><td id="sCount">0</td></tr>
+      <tr><td>Celková dĺžka</td><td id="sLen">0 km</td></tr>
+      <tr><td>Čas jazdy (pri návrh. rýchlosti)</td><td id="sTime">–</td></tr>
+      <tr><td>Min. polomer oblúka (odhad)</td><td id="sRadius">–</td></tr>
+    </table>
+    <p class="hint" style="margin-top:6px">Min. polomer sa počíta z kružnice cez 3 susedné body. Pre 300 km/h je orientačne potrebný polomer ≥ 4 000–7 000 m.</p>
+
+    <h2>Výškový profil</h2>
+    <button id="btnProfile">Načítať profil poslednej trasy</button>
+    <canvas id="profile"></canvas>
+    <div id="status"></div>
+
+    <h2>Uloženie</h2>
+    <button id="btnExport">Export GeoJSON</button>
+    <button id="btnImport">Import GeoJSON</button>
+    <input type="file" id="fileIn" accept=".geojson,.json" hidden>
+    <p class="hint">Trasa sa automaticky ukladá v prehliadači.</p>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js"></script>
+<script>
+// ---------- Podkladové mapy ----------
+const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenStreetMap'
+});
+const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+  maxZoom: 17, attribution: '© OpenTopoMap (CC-BY-SA), © OpenStreetMap'
+});
+const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, attribution: 'Tiles © Esri'
+});
+const zbgisOrto = L.tileLayer.wms('https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get', {
+  layers: '1', format: 'image/png', transparent: false, maxZoom: 20,
+  attribution: '© GKÚ Bratislava, NLC (ZBGIS ortofoto)'
+});
+const zbgisRelief = L.tileLayer.wms('https://zbgisws.skgeodesy.sk/zbgis_dmr_wms/service.svc/get', {
+  layers: '1', format: 'image/png', transparent: false, maxZoom: 20,
+  attribution: '© GKÚ Bratislava (DMR – výšková mapa)'
+});
+
+// ---------- Prekryvné vrstvy ----------
+const railStd = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenRailwayMap'
+});
+const railSpeed = L.tileLayer('https://{s}.tiles.openrailwaymap.org/maxspeed/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenRailwayMap'
+});
+const natura = L.tileLayer.wms('https://bio.discomap.eea.europa.eu/arcgis/services/ProtectedSites/Natura2000Sites/MapServer/WMSServer', {
+  layers: '1,2', format: 'image/png', transparent: true, opacity: 0.55,
+  attribution: '© EEA Natura 2000'
+});
+const hillshade = L.tileLayer.wms('https://zbgisws.skgeodesy.sk/zbgis_dmr_wms/service.svc/get', {
+  layers: '0', format: 'image/png', transparent: true, opacity: 0.4, maxZoom: 20,
+  attribution: '© GKÚ Bratislava'
+});
+
+const map = L.map('map', { layers: [topo, railStd] }).setView([48.7, 19.5], 8);
+
+L.control.layers({
+  'OpenStreetMap': osm,
+  'OpenTopoMap (vrstevnice)': topo,
+  'Satelit (Esri)': esriSat,
+  'ZBGIS ortofoto (SR)': zbgisOrto,
+  'ZBGIS výšková mapa (SR)': zbgisRelief
+}, {
+  'Železnice (OpenRailwayMap)': railStd,
+  'Max. rýchlosti tratí': railSpeed,
+  'Natura 2000': natura,
+  'Tieňovanie reliéfu (priesvitné)': hillshade
+}, { collapsed: false }).addTo(map);
+L.control.scale({ imperial: false }).addTo(map);
+
+// ---------- Mestá (orientačné body) ----------
+const cities = [
+  ['Bratislava', 48.1486, 17.1077], ['Trnava', 48.3774, 17.5872], ['Trenčín', 48.8945, 18.0444],
+  ['Žilina', 49.2231, 18.7394], ['Martin', 49.0665, 18.9238], ['Poprad', 49.0614, 20.2975],
+  ['Prešov', 48.9984, 21.2339], ['Košice', 48.7164, 21.2611], ['Banská Bystrica', 48.7363, 19.1462],
+  ['Zvolen', 48.5762, 19.1371], ['Nitra', 48.3069, 18.0864], ['Nové Zámky', 47.9858, 18.1619],
+  ['Lučenec', 48.3299, 19.6670], ['Rožňava', 48.6611, 20.5322], ['Michalovce', 48.7543, 21.9195]
+];
+const cityLayer = L.layerGroup(cities.map(([n, la, lo]) =>
+  L.circleMarker([la, lo], { radius: 5, color: '#222', weight: 1, fillColor: '#fff', fillOpacity: 1 })
+    .bindTooltip(n, { permanent: true, direction: 'right', className: '' })
+)).addTo(map);
+
+// ---------- Kreslenie ----------
+const routeStyle = { color: '#c0392b', weight: 4 };
+const routes = L.featureGroup().addTo(map);
+map.pm.setGlobalOptions({ pathOptions: routeStyle, snappable: true, snapDistance: 15, layerGroup: routes });
+map.pm.setLang('sk');
+
+document.getElementById('btnDraw').onclick = () => map.pm.enableDraw('Line', { finishOn: 'dblclick' });
+document.getElementById('btnEdit').onclick = () => map.pm.toggleGlobalEditMode({ layerGroup: routes });
+document.getElementById('btnClear').onclick = () => {
+  if (confirm('Zmazať všetky trasy?')) { routes.clearLayers(); update(); }
+};
+
+map.on('pm:create', e => { attach(e.layer); update(); });
+function attach(layer) {
+  layer.setStyle(routeStyle);
+  layer.on('pm:edit pm:dragend', update);
+  layer.on('pm:remove', update);
+  routes.addLayer(layer);
+}
+map.on('pm:remove', update);
+
+// ---------- Výpočty ----------
+const lines = () => routes.getLayers().filter(l => l instanceof L.Polyline);
+function lengthOf(latlngs) {
+  let d = 0; for (let i = 1; i < latlngs.length; i++) d += latlngs[i - 1].distanceTo(latlngs[i]); return d;
+}
+function circumRadius(a, b, c) {
+  // lokálna projekcia na metre
+  const k = 111320, cos = Math.cos(b.lat * Math.PI / 180);
+  const p = q => [(q.lng - b.lng) * k * cos, (q.lat - b.lat) * k];
+  const [ax, ay] = p(a), [bx, by] = [0, 0], [cx, cy] = p(c);
+  const ab = Math.hypot(ax - bx, ay - by), bc = Math.hypot(bx - cx, by - cy), ca = Math.hypot(cx - ax, cy - ay);
+  const area2 = Math.abs(ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  return area2 < 1e-6 ? Infinity : (ab * bc * ca) / (2 * area2);
+}
+function update() {
+  const ls = lines();
+  let total = 0, minR = Infinity;
+  ls.forEach(l => {
+    const ll = l.getLatLngs();
+    total += lengthOf(ll);
+    for (let i = 1; i < ll.length - 1; i++) minR = Math.min(minR, circumRadius(ll[i - 1], ll[i], ll[i + 1]));
+    l.bindTooltip((lengthOf(ll) / 1000).toFixed(1) + ' km', { sticky: true });
+  });
+  const v = +document.getElementById('speed').value || 300;
+  document.getElementById('sCount').textContent = ls.length;
+  document.getElementById('sLen').textContent = (total / 1000).toFixed(1) + ' km';
+  const min = total / 1000 / v * 60;
+  document.getElementById('sTime').textContent = total ? Math.floor(min / 60) + ' h ' + Math.round(min % 60) + ' min' : '–';
+  const rEl = document.getElementById('sRadius');
+  rEl.textContent = isFinite(minR) ? Math.round(minR).toLocaleString('sk') + ' m' : '–';
+  rEl.className = isFinite(minR) && minR < 4000 ? 'warn' : '';
+  localStorage.setItem('vrt-routes', JSON.stringify(routes.toGeoJSON()));
+}
+document.getElementById('speed').oninput = update;
+
+// ---------- Výškový profil (Open-Meteo elevation API, ~90 m DEM) ----------
+async function profile() {
+  const ls = lines(); const st = document.getElementById('status');
+  if (!ls.length) { st.textContent = 'Najprv nakreslite trasu.'; return; }
+  const ll = ls[ls.length - 1].getLatLngs(), total = lengthOf(ll);
+  const step = Math.max(200, total / 300); // max 300 vzoriek
+  const samples = []; let acc = 0;
+  for (let i = 1; i < ll.length; i++) {
+    const a = ll[i - 1], b = ll[i], seg = a.distanceTo(b);
+    for (let t = (samples.length ? step - (acc % step) : 0); t <= seg; t += step) {
+      const f = t / seg; samples.push({ d: acc + t, lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f });
+    }
+    acc += seg;
+  }
+  st.textContent = 'Načítavam výšky (' + samples.length + ' bodov)…';
+  try {
+    const elev = [];
+    for (let i = 0; i < samples.length; i += 100) {
+      const ch = samples.slice(i, i + 100);
+      const url = 'https://api.open-meteo.com/v1/elevation?latitude=' + ch.map(s => s.lat.toFixed(5)).join(',') +
+        '&longitude=' + ch.map(s => s.lng.toFixed(5)).join(',');
+      const r = await fetch(url); const j = await r.json(); elev.push(...j.elevation);
+    }
+    samples.forEach((s, i) => s.h = elev[i]);
+    drawProfile(samples);
+  } catch (e) { st.textContent = 'Chyba pri načítaní výšok: ' + e.message; }
+}
+function drawProfile(s) {
+  const c = document.getElementById('profile'), ctx = c.getContext('2d');
+  const W = c.width = c.clientWidth * devicePixelRatio, H = c.height = c.clientHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const w = c.clientWidth, h = c.clientHeight, pad = 28;
+  const hs = s.map(p => p.h), minH = Math.min(...hs), maxH = Math.max(...hs), D = s[s.length - 1].d;
+  const X = d => pad + (d / D) * (w - pad - 4), Y = v => h - 14 - ((v - minH) / (maxH - minH || 1)) * (h - 24);
+  const maxG = +document.getElementById('maxGrade').value;
+  ctx.clearRect(0, 0, w, h); ctx.lineWidth = 1.5;
+  let steep = 0, maxSeen = 0;
+  for (let i = 1; i < s.length; i++) {
+    const g = Math.abs(s[i].h - s[i - 1].h) / (s[i].d - s[i - 1].d) * 1000;
+    maxSeen = Math.max(maxSeen, g); if (g > maxG) steep += s[i].d - s[i - 1].d;
+    ctx.strokeStyle = g > maxG ? '#c0392b' : '#2c6e49';
+    ctx.beginPath(); ctx.moveTo(X(s[i - 1].d), Y(s[i - 1].h)); ctx.lineTo(X(s[i].d), Y(s[i].h)); ctx.stroke();
+  }
+  ctx.fillStyle = '#555'; ctx.font = '10px system-ui';
+  ctx.fillText(Math.round(maxH) + ' m', 2, 12); ctx.fillText(Math.round(minH) + ' m', 2, h - 16);
+  ctx.fillText('0', pad, h - 2); ctx.fillText((D / 1000).toFixed(0) + ' km', w - 36, h - 2);
+  document.getElementById('status').innerHTML =
+    'Prevýšenie terénu: ' + Math.round(maxH - minH) + ' m · max. sklon terénu ' + Math.round(maxSeen) + ' ‰<br>' +
+    '<span class="warn">Úseky nad ' + maxG + ' ‰: ' + (steep / 1000).toFixed(1) + ' km</span> (kandidáti na tunel/most)';
+}
+document.getElementById('btnProfile').onclick = profile;
+
+// ---------- Export / import ----------
+document.getElementById('btnExport').onclick = () => {
+  const blob = new Blob([JSON.stringify(routes.toGeoJSON(), null, 2)], { type: 'application/geo+json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'vrt-trasa.geojson'; a.click();
+};
+document.getElementById('btnImport').onclick = () => document.getElementById('fileIn').click();
+document.getElementById('fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  loadGeoJSON(JSON.parse(await f.text())); map.fitBounds(routes.getBounds());
+};
+function loadGeoJSON(gj) {
+  L.geoJSON(gj).eachLayer(l => { if (l instanceof L.Polyline) attach(l); }); update();
+}
+try { const saved = JSON.parse(localStorage.getItem('vrt-routes')); if (saved) loadGeoJSON(saved); } catch (e) {}
+</script>
+</body>
+</html>
