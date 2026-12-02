@@ -33,7 +33,7 @@
   <div id="map"></div>
   <div id="panel">
     <h1>VRT Slovensko – návrh trasy</h1>
-    <p class="hint">Kliknite na <b>Kresliť trasu</b>, potom klikaním pridávajte body. Dvojklik alebo klik na posledný bod ukončí kreslenie. Body môžete neskôr ťahať (tlačidlo Upraviť).</p>
+    <p class="hint">Kliknite na <b>Kresliť trasu</b>, potom klikaním pridávajte body. Dvojklik alebo klik na posledný bod ukončí kreslenie. Do každého lomu sa automaticky vloží oblúk. Prerušovaná čiara sú vaše vrcholy, tie môžete ťahať (tlačidlo Upraviť).</p>
 
     <button class="primary" id="btnDraw">Kresliť trasu</button>
     <button id="btnEdit">Upraviť</button>
@@ -41,6 +41,8 @@
 
     <h2>Parametre</h2>
     <label>Návrhová rýchlosť <input type="number" id="speed" value="300" step="10"> km/h</label>
+    <label>Polomer oblúka <input type="number" id="radius" value="7000" step="100" min="100"> m</label>
+    <label><input type="checkbox" id="maxR"> Najväčší možný polomer v každom lome</label>
     <label>Max. sklon <input type="number" id="maxGrade" value="25" step="1"> ‰</label>
 
     <h2>Trasa</h2>
@@ -48,9 +50,9 @@
       <tr><td>Počet trás</td><td id="sCount">0</td></tr>
       <tr><td>Celková dĺžka</td><td id="sLen">0 km</td></tr>
       <tr><td>Čas jazdy (pri návrh. rýchlosti)</td><td id="sTime">–</td></tr>
-      <tr><td>Min. polomer oblúka (odhad)</td><td id="sRadius">–</td></tr>
+      <tr><td>Najmenší polomer oblúka</td><td id="sRadius">–</td></tr>
     </table>
-    <p class="hint" style="margin-top:6px">Min. polomer sa počíta z kružnice cez 3 susedné body. Pre 300 km/h je orientačne potrebný polomer ≥ 4 000–7 000 m.</p>
+    <p class="hint" style="margin-top:6px">Modré sú oblúky (polomer sa ukáže po prejdení myšou na bod). Ružový prerušovaný oblúk = zadaný polomer sa medzi susedné body nezmestí. Posuňte vrcholy ďalej od seba alebo zmiernite lom. Prechodnice sa neuvažujú.</p>
 
     <h2>Výškový profil</h2>
     <button id="btnProfile">Načítať profil poslednej trasy</button>
@@ -133,7 +135,8 @@ const cityLayer = L.layerGroup(cities.map(([n, la, lo]) =>
 )).addTo(map);
 
 // ---------- Kreslenie ----------
-const routeStyle = { color: '#c0392b', weight: 4 };
+const routeStyle = { color: '#444', weight: 1.5, dashArray: '4 6' };  // polygón vrcholov
+const curves = L.layerGroup().addTo(map);                              // zaoblená trasa
 const routes = L.featureGroup().addTo(map);
 map.pm.setGlobalOptions({ pathOptions: routeStyle, snappable: true, snapDistance: 15, layerGroup: routes });
 map.pm.setLang('sk');
@@ -158,23 +161,66 @@ const lines = () => routes.getLayers().filter(l => l instanceof L.Polyline);
 function lengthOf(latlngs) {
   let d = 0; for (let i = 1; i < latlngs.length; i++) d += latlngs[i - 1].distanceTo(latlngs[i]); return d;
 }
-function circumRadius(a, b, c) {
-  // lokálna projekcia na metre
-  const k = 111320, cos = Math.cos(b.lat * Math.PI / 180);
-  const p = q => [(q.lng - b.lng) * k * cos, (q.lat - b.lat) * k];
-  const [ax, ay] = p(a), [bx, by] = [0, 0], [cx, cy] = p(c);
-  const ab = Math.hypot(ax - bx, ay - by), bc = Math.hypot(bx - cx, by - cy), ca = Math.hypot(cx - ax, cy - ay);
-  const area2 = Math.abs(ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  return area2 < 1e-6 ? Infinity : (ab * bc * ca) / (2 * area2);
+// Vloží kružnicové oblúky do lomov polygónu.
+// useMax = najväčší polomer, aký sa zmestí; inak zadaný R (ak sa nezmestí, menší).
+function alignment(ll, R, useMax) {
+  const lat0 = ll[0].lat, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 111320;
+  const P = ll.map(q => [(q.lng - ll[0].lng) * kx, (q.lat - lat0) * ky])
+    .filter((q, i, a) => !i || Math.hypot(q[0] - a[i - 1][0], q[1] - a[i - 1][1]) > 0.5);
+  const geo = q => L.latLng(lat0 + q[1] / ky, ll[0].lng + q[0] / kx);
+  const n = P.length, len = [], u = [];
+  for (let i = 0; i < n - 1; i++) {
+    const dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1];
+    len.push(Math.hypot(dx, dy)); u.push([dx / len[i], dy / len[i]]);
+  }
+  const turn = P.map((_, i) => (i && i < n - 1) ?
+    Math.atan2(u[i - 1][0] * u[i][1] - u[i - 1][1] * u[i][0], u[i - 1][0] * u[i][0] + u[i - 1][1] * u[i][1]) : 0);
+  const k = turn.map(a => Math.abs(a) < 0.001 ? 0 : Math.tan(Math.abs(a) / 2));
+  const want = k.map(v => useMax ? v : v * R);  // váha pri delení spoločného úseku
+  const T = k.map((v, i) => {
+    if (!v) return 0;
+    const share = (seg, j) => len[seg] * want[i] / (want[i] + want[j]);
+    const room = Math.min(share(i - 1, i - 1), share(i, i + 1));
+    return useMax ? room : Math.min(want[i], room);
+  });
+  const pts = [geo(P[0])], arcs = [];
+  for (let i = 1; i < n - 1; i++) {
+    if (!T[i]) { pts.push(geo(P[i])); continue; }
+    const r = T[i] / k[i], s = Math.sign(turn[i]), a = u[i - 1];
+    const A = [P[i][0] - a[0] * T[i], P[i][1] - a[1] * T[i]];
+    const C = [A[0] - s * a[1] * r, A[1] + s * a[0] * r];
+    const from = Math.atan2(A[1] - C[1], A[0] - C[0]);
+    const steps = Math.max(8, Math.ceil(Math.abs(turn[i]) / 0.01));
+    const arc = [];
+    for (let j = 0; j <= steps; j++) {
+      const t = from + turn[i] * j / steps;
+      arc.push(geo([C[0] + r * Math.cos(t), C[1] + r * Math.sin(t)]));
+    }
+    pts.push(...arc); arcs.push({ r, pts: arc });
+  }
+  if (n > 1) pts.push(geo(P[n - 1]));
+  return { pts, arcs };
 }
+const radiusValue = () => Math.max(100, +document.getElementById('radius').value || 7000);
+const build = l => alignment(l.getLatLngs(), radiusValue(), document.getElementById('maxR').checked);
 function update() {
   const ls = lines();
   let total = 0, minR = Infinity;
+  curves.clearLayers();
+  const R = radiusValue();
   ls.forEach(l => {
-    const ll = l.getLatLngs();
-    total += lengthOf(ll);
-    for (let i = 1; i < ll.length - 1; i++) minR = Math.min(minR, circumRadius(ll[i - 1], ll[i], ll[i + 1]));
-    l.bindTooltip((lengthOf(ll) / 1000).toFixed(1) + ' km', { sticky: true });
+    const { pts, arcs } = build(l), d = lengthOf(pts);
+    total += d;
+    const opt = { interactive: false, pmIgnore: true };
+    L.polyline(pts, { ...opt, color: '#c0392b', weight: 4 }).addTo(curves);
+    arcs.forEach(a => {
+      minR = Math.min(minR, a.r);
+      const bad = a.r < R - 1;
+      L.polyline(a.pts, { ...opt, color: bad ? '#ff00d4' : '#1f5fbf', weight: 5, dashArray: bad ? '6 6' : null }).addTo(curves);
+      L.circleMarker(a.pts[a.pts.length >> 1], { radius: 3, color: '#222', pmIgnore: true })
+        .bindTooltip('R = ' + Math.round(a.r).toLocaleString('sk') + ' m').addTo(curves);
+    });
+    l.bindTooltip((d / 1000).toFixed(1) + ' km', { sticky: true });
   });
   const v = +document.getElementById('speed').value || 300;
   document.getElementById('sCount').textContent = ls.length;
@@ -183,16 +229,23 @@ function update() {
   document.getElementById('sTime').textContent = total ? Math.floor(min / 60) + ' h ' + Math.round(min % 60) + ' min' : '–';
   const rEl = document.getElementById('sRadius');
   rEl.textContent = isFinite(minR) ? Math.round(minR).toLocaleString('sk') + ' m' : '–';
-  rEl.className = isFinite(minR) && minR < 4000 ? 'warn' : '';
+  rEl.className = isFinite(minR) && minR < R - 1 ? 'warn' : '';
   localStorage.setItem('vrt-routes', JSON.stringify(routes.toGeoJSON()));
 }
-document.getElementById('speed').oninput = update;
+// pri zmene rýchlosti sa polomer prepočíta úmerne V² (7 000 m pre 300 km/h)
+document.getElementById('speed').oninput = e => {
+  const v = +e.target.value;
+  if (v >= 80) document.getElementById('radius').value = Math.round(70 * (v / 300) ** 2) * 100;
+  update();
+};
+document.getElementById('radius').oninput = update;
+document.getElementById('maxR').onchange = update;
 
 // ---------- Výškový profil (Open-Meteo elevation API, ~90 m DEM) ----------
 async function profile() {
   const ls = lines(); const st = document.getElementById('status');
   if (!ls.length) { st.textContent = 'Najprv nakreslite trasu.'; return; }
-  const ll = ls[ls.length - 1].getLatLngs(), total = lengthOf(ll);
+  const ll = build(ls[ls.length - 1]).pts, total = lengthOf(ll);
   const step = Math.max(200, total / 300); // max 300 vzoriek
   const samples = []; let acc = 0;
   for (let i = 1; i < ll.length; i++) {
@@ -241,8 +294,17 @@ function drawProfile(s) {
 document.getElementById('btnProfile').onclick = profile;
 
 // ---------- Export / import ----------
+function exportData() {
+  const gj = routes.toGeoJSON();
+  gj.features.forEach(f => f.properties.role = 'vrcholy');
+  lines().forEach(l => {
+    const f = L.polyline(build(l).pts).toGeoJSON();
+    f.properties.role = 'trasa'; gj.features.push(f);
+  });
+  return gj;
+}
 document.getElementById('btnExport').onclick = () => {
-  const blob = new Blob([JSON.stringify(routes.toGeoJSON(), null, 2)], { type: 'application/geo+json' });
+  const blob = new Blob([JSON.stringify(exportData(), null, 2)], { type: 'application/geo+json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'vrt-trasa.geojson'; a.click();
 };
 document.getElementById('btnImport').onclick = () => document.getElementById('fileIn').click();
@@ -251,7 +313,8 @@ document.getElementById('fileIn').onchange = async e => {
   loadGeoJSON(JSON.parse(await f.text())); map.fitBounds(routes.getBounds());
 };
 function loadGeoJSON(gj) {
-  L.geoJSON(gj).eachLayer(l => { if (l instanceof L.Polyline) attach(l); }); update();
+  L.geoJSON(gj, { filter: f => f.properties?.role !== 'trasa' })
+    .eachLayer(l => { if (l instanceof L.Polyline) attach(l); }); update();
 }
 try { const saved = JSON.parse(localStorage.getItem('vrt-routes')); if (saved) loadGeoJSON(saved); } catch (e) {}
 </script>
