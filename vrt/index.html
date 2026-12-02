@@ -25,6 +25,14 @@
   input[type=number] { width: 70px; }
   #profile { width: 100%; height: 160px; background: #fff; border: 1px solid #ddd; margin-top: 6px; }
   #status { font-size: 12px; color: #666; min-height: 1em; }
+  #cmp th { font-size: 12px; text-align: right; padding: 3px 0 3px 6px; border-bottom: 1px solid #ccc; }
+  #cmp th:first-child { text-align: left; }
+  #cmp td { text-align: right; padding-left: 6px; font-weight: 600; }
+  #cmp td:first-child { text-align: left; font-weight: 400; padding-left: 0; }
+  .legend { font-size: 12px; margin: 6px 0; }
+  .legend span { display: inline-block; margin: 0 8px 3px 0; white-space: nowrap; }
+  .legend i { display: inline-block; width: 18px; height: 0; border-top: 4px solid; vertical-align: middle; margin-right: 4px; }
+  #cmpProfile { width: 100%; height: 150px; background: #fff; border: 1px solid #ddd; margin-top: 6px; }
   .warn { color: #c0392b; }
 </style>
 </head>
@@ -58,6 +66,16 @@
     <button id="btnProfile">Načítať profil poslednej trasy</button>
     <canvas id="profile"></canvas>
     <div id="status"></div>
+
+    <h2>Porovnanie Bratislava – Košice (250 km/h)</h2>
+    <p class="hint">Súčasná trať cez Žilinu a Kysak (OpenStreetMap) a dva návrhy úprav. Časy sú modelové: rovnaký vlak, rozjazd 0,35 m/s², brzdenie 0,5 m/s², bez ďalších obmedzení.</p>
+    <table id="cmp"><tr><td>Načítavam…</td></tr></table>
+    <div class="legend" id="cmpLegend"></div>
+    <button id="editA">Upraviť variant A v editore</button>
+    <button id="editB">Upraviť variant B v editore</button>
+    <h2 style="margin-top:10px">Pozdĺžny profil</h2>
+    <button data-prof="cur">Súčasná</button><button data-prof="A">Variant A</button><button data-prof="B">Variant B</button>
+    <canvas id="cmpProfile"></canvas>
 
     <h2>Uloženie</h2>
     <button id="btnExport">Export GeoJSON</button>
@@ -107,7 +125,7 @@ const hillshade = L.tileLayer.wms('https://zbgisws.skgeodesy.sk/zbgis_dmr_wms/se
 
 const map = L.map('map', { layers: [topo, railStd] }).setView([48.7, 19.5], 8);
 
-L.control.layers({
+const layersCtl = L.control.layers({
   'OpenStreetMap': osm,
   'OpenTopoMap (vrstevnice)': topo,
   'Satelit (Esri)': esriSat,
@@ -317,6 +335,100 @@ function loadGeoJSON(gj) {
     .eachLayer(l => { if (l instanceof L.Polyline) attach(l); }); update();
 }
 try { const saved = JSON.parse(localStorage.getItem('vrt-routes')); if (saved) loadGeoJSON(saved); } catch (e) {}
+
+// ---------- Porovnanie Bratislava – Košice ----------
+const SPEED_COL = { '≤ 80': '#d7191c', '81–120': '#f28e2b', '121–160': '#a6c94a', '> 160': '#1a9641' };
+const VAR_NAME = { A: 'A – modernizácia s preložkami', B: 'B – nová trať VRT' };
+let CMP = null;
+fetch('data/ba-ke.json').then(r => r.json()).then(d => { CMP = d; showComparison(d); })
+  .catch(e => { document.getElementById('cmp').innerHTML = '<tr><td class="warn">Dáta porovnania sa nenačítali: ' + e.message + '</td></tr>'; });
+
+function showComparison(d) {
+  const opt = { pmIgnore: true };
+  const cur = L.layerGroup(d.current.segments.map(sg =>
+    L.polyline(sg.pts, { ...opt, color: SPEED_COL[sg.type], weight: 4, opacity: .9 })
+      .bindTooltip('Súčasná trať, max. rýchlosť ' + sg.type + ' km/h', { sticky: true })));
+  layersCtl.addOverlay(cur, 'BA–KE: súčasná trať (rýchlosti)');
+  cur.addTo(map);
+
+  d.variants.forEach(v => {
+    const g = L.layerGroup();
+    v.segments.forEach(sg => {
+      const st = { 'súčasná trať': { weight: 3 }, 'nová trať': { weight: 5 },
+                   'tunel': { weight: 5, dashArray: '3 7', color: '#111' }, 'most': { weight: 7, opacity: .6 } }[sg.type];
+      L.polyline(sg.pts, { ...opt, color: v.color, opacity: .95, ...st })
+        .bindTooltip('Variant ' + VAR_NAME[v.id] + ': ' + sg.type, { sticky: true }).addTo(g);
+    });
+    v.tight.forEach(t => L.circleMarker(t.at, { ...opt, radius: 6, color: '#ff00d4', weight: 3, fill: false })
+      .bindTooltip('Variant ' + v.id + ': oblúk R = ' + t.r.toLocaleString('sk') + ' m (pod limit pre 250 km/h)').addTo(g));
+    layersCtl.addOverlay(g, 'BA–KE: variant ' + VAR_NAME[v.id]);
+    g.addTo(map);
+  });
+
+  const st = L.layerGroup(d.stops.map(s => L.circleMarker(s.ll, { ...opt, radius: s.major ? 6 : 4, color: '#000', weight: 2, fillColor: '#ffd400', fillOpacity: 1 })
+    .bindTooltip(s.name)));
+  layersCtl.addOverlay(st, 'BA–KE: stanice');
+  st.addTo(map);
+  map.removeLayer(cityLayer);
+
+  const c = d.current.stats, [A, B] = d.variants.map(v => v.stats);
+  const t = m => { m = Math.round(m); return Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' min'; };
+  const n = (x, u = ' km') => x.toLocaleString('sk') + u;
+  const rows = [
+    ['Dĺžka', n(c.len), n(A.len), n(B.len)],
+    ['Čas bez zastavenia', t(c.time_nonstop), t(A.time_nonstop), t(B.time_nonstop)],
+    ['Čas so zast. TT, TN, ZA, PP', t(c.time_stops), t(A.time_stops), t(B.time_stops)],
+    ['Úseky pod 250 km/h', n(c.km_curve_below_250), n(A.km_below_250), n(B.km_below_250)],
+    ['Nová trať mimo súčasnej', '–', n(A.new_km), n(B.new_km)],
+    ['Tunely (súčasné / nové, odhad)', n(c.tunnel_km), n(A.tunnel_km), n(B.tunnel_km)],
+    ['Mosty (súčasné / nové, odhad)', n(c.bridge_km), n(A.bridge_km), n(B.bridge_km)],
+    ['Najmenší polomer', '–', n(A.min_r, ' m'), n(B.min_r, ' m')],
+    ['Max. sklon nivelety', '–', d.variants[0].grade + ' ‰', d.variants[1].grade + ' ‰'],
+  ];
+  document.getElementById('cmp').innerHTML = '<tr><th></th><th>Súčasná</th><th>A</th><th>B</th></tr>' +
+    rows.map(r => '<tr>' + r.map(x => '<td>' + x + '</td>').join('') + '</tr>').join('');
+  document.getElementById('cmpLegend').innerHTML =
+    Object.entries(SPEED_COL).map(([k, col]) => `<span><i style="border-color:${col}"></i>${k} km/h</span>`).join('') + '<br>' +
+    d.variants.map(v => `<span><i style="border-color:${v.color}"></i>${VAR_NAME[v.id]}</span>`).join('') + '<br>' +
+    '<span><i style="border-color:#111;border-top-style:dashed"></i>tunel</span>' +
+    '<span><i style="border-top-width:8px;border-color:#9aa"></i>most</span>' +
+    '<span><i style="border-color:#7b2cbf;border-top-width:2px"></i>po súčasnej trati</span>' +
+    '<span style="color:#ff00d4">○ tesný oblúk</span>';
+  drawCmpProfile('B');
+}
+
+function drawCmpProfile(id) {
+  if (!CMP) return;
+  const v = CMP.variants.find(x => x.id === id), p = (v || CMP.current).profile, col = v ? v.color : '#444';
+  const c = document.getElementById('cmpProfile'), ctx = c.getContext('2d');
+  c.width = c.clientWidth * devicePixelRatio; c.height = c.clientHeight * devicePixelRatio;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  const w = c.clientWidth, h = c.clientHeight, pad = 34;
+  const all = p.terrain.concat(p.grade || []), lo = Math.min(...all), hi = Math.max(...all), S = p.s[p.s.length - 1];
+  const X = s => pad + s / S * (w - pad - 6), Y = z => h - 14 - (z - lo) / (hi - lo || 1) * (h - 24);
+  ctx.clearRect(0, 0, w, h);
+  ctx.beginPath(); p.terrain.forEach((z, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p.s[i]), Y(z)));
+  ctx.lineTo(X(S), h - 14); ctx.lineTo(X(0), h - 14); ctx.fillStyle = '#e3e0d8'; ctx.fill();
+  if (p.grade) {
+    ctx.beginPath(); p.grade.forEach((z, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p.s[i]), Y(z)));
+    ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+  }
+  ctx.fillStyle = '#555'; ctx.font = '10px system-ui';
+  ctx.fillText(Math.round(hi) + ' m', 2, 10); ctx.fillText(Math.round(lo) + ' m', 2, h - 16);
+  ctx.fillText('BA', pad, h - 2); ctx.fillText('KE ' + Math.round(S) + ' km', w - 60, h - 2);
+  ctx.fillText(v ? 'terén (šedá) a niveleta variantu ' + id : 'terén pod súčasnou traťou', pad + 30, 10);
+}
+document.querySelectorAll('[data-prof]').forEach(b => b.onclick = () => drawCmpProfile(b.dataset.prof));
+
+function editVariant(id) {
+  const v = CMP && CMP.variants.find(x => x.id === id); if (!v) return;
+  document.getElementById('radius').value = v.R;
+  document.getElementById('maxR').checked = false;
+  attach(L.polyline(v.vertices)); update();
+  map.fitBounds(routes.getBounds());
+}
+document.getElementById('editA').onclick = () => editVariant('A');
+document.getElementById('editB').onclick = () => editVariant('B');
 </script>
 </body>
 </html>
