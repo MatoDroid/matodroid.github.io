@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261127c';
+  const GLB_VER = '20261206a';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -298,11 +298,11 @@
   function enterWalk(x, z, yw, yy) {
     const y = yy !== undefined ? yy : heightAt(x, z); if (y !== y) return false;
     walk = true; controls.enabled = false; camera.position.set(x, y + EYE, z); yaw = yw === undefined ? yaw : yw; pitch = -0.05; applyLook();
-    $('badge').style.display = 'block'; if (TOUCH) $('joy').style.display = 'block'; $('btnWalk').textContent = 'Naspäť do mapy'; scene.fog.near = 400; scene.fog.far = 3000; return true;
+    $('badge').style.display = 'block'; $('rb').style.display = 'none'; if (TOUCH) $('joy').style.display = 'block'; $('btnWalk').textContent = 'Naspäť do mapy'; scene.fog.near = 400; scene.fog.far = 3000; return true;
   }
   function exitWalk() {
     if (!walk) return; walk = false; controls.enabled = true; const p = camera.position.clone();
-    camera.position.set(p.x - 150, p.y + 120, p.z + 200); controls.target.set(p.x, p.y - EYE, p.z); controls.update(); $('badge').style.display = 'none'; $('joy').style.display = 'none'; $('btnWalk').textContent = 'Prejsť pešo'; scene.fog.near = 1500; scene.fog.far = 9000;
+    camera.position.set(p.x - 150, p.y + 120, p.z + 200); controls.target.set(p.x, p.y - EYE, p.z); controls.update(); $('badge').style.display = 'none'; $('joy').style.display = 'none'; $('rb').style.display = 'flex'; $('btnWalk').textContent = 'Prejsť pešo'; scene.fog.near = 1500; scene.fog.far = 9000;
   }
   function applyLook() { camera.rotation.order = 'YXZ'; camera.rotation.set(pitch, yaw, 0); }
   function flyTo(x, z, dist) {
@@ -311,29 +311,119 @@
     controls.target.set(x, gy, z); camera.position.set(x - dist * 0.6, gy + dist * 0.8, z + dist * 0.9); controls.update();
   }
   canvas.addEventListener('dblclick', ev => { if (walk) return; const p = pick(ev); if (p) enterWalk(p.x, p.z, undefined, p.y); });
-  canvas.addEventListener('pointerdown', ev => {
-    if (walk && !drag) { drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; try { canvas.setPointerCapture(ev.pointerId); } catch (e) { } }
-    if (ev.pointerType === 'touch') tap = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: performance.now(), moved: false };
-  });
-  canvas.addEventListener('pointermove', ev => {
-    if (tap && tap.id === ev.pointerId && Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 12) tap.moved = true;
-    if (walk && drag && drag.id === ev.pointerId) { const k = ev.pointerType === 'touch' ? 0.005 : 0.004; yaw -= (ev.clientX - drag.x) * k; pitch = Math.max(-1.3, Math.min(1.3, pitch - (ev.clientY - drag.y) * k)); drag.x = ev.clientX; drag.y = ev.clientY; applyLook(); }
-  });
-  // dvojité ťuknutie prstom: v mape = postav sa tam, pešo = presuň sa tam (smer pohľadu ostáva)
-  let tap = null, lastTap = null;
-  function endPointer(ev) {
-    if (drag && drag.id === ev.pointerId) drag = null;
-    if (!tap || tap.id !== ev.pointerId) return;
-    const now = performance.now(), t = tap; tap = null;
-    if (t.moved || now - t.t > 300) { lastTap = null; return; }
-    if (lastTap && now - lastTap.t < 350 && Math.hypot(t.x - lastTap.x, t.y - lastTap.y) < 40) {
-      lastTap = null; const p = pick({ clientX: t.x, clientY: t.y }); if (p) enterWalk(p.x, p.z, undefined, p.y);
-    } else lastTap = { x: t.x, y: t.y, t: now };
+  // ---------- dotykové ovládanie mapy (podľa relief.sk): bod pod prstom drží, 2 prsty = štipnutie + otočenie + posun naraz, 2 prsty hore/dole = náklon
+  const MIN_D = 3, MAX_D = 16000, MAX_POL = Math.PI * 0.495, MIN_POL = 0.02;
+  const _rc = new THREE.Raycaster(), _v2 = new THREE.Vector2();
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+  function camState() { const o = camera.position.clone().sub(controls.target), d = o.length(); return { d, pol: Math.acos(clamp(o.y / d, -1, 1)), az: Math.atan2(o.x, o.z) }; }
+  function setCam(s) { const sp = Math.sin(s.pol), t = controls.target; camera.position.set(t.x + s.d * sp * Math.sin(s.az), t.y + s.d * Math.cos(s.pol), t.z + s.d * sp * Math.cos(s.az)); camera.lookAt(t); camera.updateMatrixWorld(); }
+  function rayAt(x, y) { const r = canvas.getBoundingClientRect(); _v2.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1); _rc.setFromCamera(_v2, camera); return _rc.ray; }
+  function onPlane(x, y, py) { const ry = rayAt(x, y); if (Math.abs(ry.direction.y) < 1e-4) return null; const t = (py - ry.origin.y) / ry.direction.y; return t < 0 ? null : ry.origin.clone().addScaledVector(ry.direction, t); }
+  function groundPoint(x, y) { const p = pick({ clientX: x, clientY: y }); if (p) { const h = p.y !== undefined ? p.y : heightAt(p.x, p.z); return new THREE.Vector3(p.x, h === h ? h : controls.target.y, p.z); } return onPlane(x, y, controls.target.y) || controls.target.clone(); }
+  function anchorTo(A, x, y) { camera.updateMatrixWorld(); const P = onPlane(x, y, A.y); if (!P) return; const dx = A.x - P.x, dz = A.z - P.z; controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz; camera.updateMatrixWorld(); }
+  function keepAboveGround() { const h = heightAt(camera.position.x, camera.position.z); if (h === h && camera.position.y < h + 2) { const dy = h + 2 - camera.position.y; camera.position.y += dy; controls.target.y += dy; camera.updateMatrixWorld(); } }
+  const fingers = new Map(); let G = null, lastTapT = null, press = null, inertia = null, anim = null, samples = [];
+  const stopMotion = () => { inertia = null; anim = null; };
+  function zoomAt(x, y, f) {   // plynulé priblíženie/oddialenie k bodu pod prstom (f < 1 = bližšie)
+    const q = groundPoint(x, y), s = camState(), d1 = clamp(s.d * f, MIN_D, MAX_D), ff = d1 / s.d, t = controls.target;
+    anim = { t0: performance.now(), dur: 260, s, d1, az1: s.az, pol1: s.pol, from: t.clone(), to: new THREE.Vector3(q.x + (t.x - q.x) * ff, q.y + (t.y - q.y) * ff, q.z + (t.z - q.z) * ff) };
   }
-  canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
-  // dotykové ovládanie mapy: 1 prst = posun, 2 prsty = priblíženie (štipnutie) + otáčanie/náklon (ťahaním oboch prstov)
-  controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
-  controls.screenSpacePanning = false; controls.touchRotateSign = -1;   // otáčanie 2 prstami opačne (podľa používateľa)
+  function stepAnim(now) {
+    if (!anim) return; const k = clamp((now - anim.t0) / anim.dur, 0, 1), e = 1 - Math.pow(1 - k, 3);
+    controls.target.lerpVectors(anim.from, anim.to, e); setCam({ d: anim.s.d + (anim.d1 - anim.s.d) * e, pol: anim.s.pol + (anim.pol1 - anim.s.pol) * e, az: anim.s.az + wrapA(anim.az1 - anim.s.az) * e }); keepAboveGround(); if (k >= 1) anim = null;
+  }
+  function rotateTo(az1, pol1) { const s = camState(), t = controls.target; anim = { t0: performance.now(), dur: 450, s, d1: s.d, az1, pol1: clamp(pol1, MIN_POL, MAX_POL), from: t.clone(), to: t.clone() }; }
+  function stepInertia(dt) {
+    if (!inertia) return; const k = Math.exp(-dt * 4), dx = inertia.vx * dt, dz = inertia.vz * dt;
+    controls.target.x += dx; controls.target.z += dz; camera.position.x += dx; camera.position.z += dz; camera.updateMatrixWorld(); keepAboveGround();
+    inertia.vx *= k; inertia.vz *= k; if (Math.hypot(inertia.vx, inertia.vz) < 2) inertia = null;
+  }
+  // ovládacie prvky vpravo: kompas (sever hore), 2D/3D, posuvník náklonu, priblíž/oddiaľ
+  let prevPol = 0.9, hudT = 0;
+  $('bComp').addEventListener('click', () => rotateTo(0, camState().pol));
+  $('b2d').addEventListener('click', () => { const s = camState(); if (s.pol > 0.12) { prevPol = s.pol; rotateTo(0, MIN_POL); } else rotateTo(s.az, prevPol); });
+  $('bZin').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 0.5));
+  $('bZout').addEventListener('click', () => zoomAt(innerWidth / 2, innerHeight / 2, 2));
+  $('tilt').addEventListener('input', e => { stopMotion(); const s = camState(); setCam({ d: s.d, az: s.az, pol: clamp(+e.target.value / 100 * MAX_POL, MIN_POL, MAX_POL) }); keepAboveGround(); });
+  function updateHud(now) {
+    if (now - hudT < 100) return; hudT = now; const s = camState(), t = controls.target;
+    const a = t.clone().project(camera), b = t.clone().add(new THREE.Vector3(0, 0, -50)).project(camera);
+    $('needle').style.transform = `rotate(${Math.atan2((b.x - a.x) * innerWidth, (b.y - a.y) * innerHeight) * 180 / Math.PI}deg)`;
+    if (document.activeElement !== $('tilt')) $('tilt').value = Math.round(s.pol / MAX_POL * 100); $('b2d').textContent = s.pol > 0.12 ? '2D' : '3D';
+  }
+  function startPan(f) { G = { mode: 'pan', id: f.id, A: null, started: false }; samples = []; }
+  function startTwo() {
+    const [a, b] = [...fingers.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    G = { mode: 'two', sub: null, ids: [a.id, b.id], d0: Math.hypot(b.x - a.x, b.y - a.y), uh0: Math.atan2(b.y - a.y, b.x - a.x), uhRef: null, my0: my, mx0: mx,
+      a0: { x: a.x, y: a.y }, b0: { x: b.x, y: b.y }, A: null, s0: camState(), t0: performance.now(), tapOK: a.maxR <= 10 && b.maxR <= 10 };
+    G.A = groundPoint(mx, my);
+  }
+  window.addEventListener('pointerdown', ev => {
+    if (ev.target !== canvas) return;
+    if (walk) { if (!drag) { drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY }; try { canvas.setPointerCapture(ev.pointerId); } catch (e) { } } return; }
+    if (ev.pointerType !== 'touch') return;
+    stopMotion(); fingers.set(ev.pointerId, { id: ev.pointerId, x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, t0: performance.now(), maxR: 0 });
+    try { canvas.setPointerCapture(ev.pointerId); } catch (e) { }
+    if (fingers.size === 1) {
+      startPan(fingers.get(ev.pointerId));
+      press = setTimeout(() => { const f = fingers.get(ev.pointerId); if (f && f.maxR < 8 && fingers.size === 1 && G && G.mode === 'pan') { const p = pick({ clientX: f.x, clientY: f.y }); if (p) { navigator.vibrate && navigator.vibrate(30); fingers.clear(); G = null; enterWalk(p.x, p.z, undefined, p.y); } } }, 650);
+    } else if (fingers.size === 2) { clearTimeout(press); startTwo(); } else { clearTimeout(press); }
+  }, true);
+  window.addEventListener('pointermove', ev => {
+    if (walk) { if (drag && drag.id === ev.pointerId) { const k = ev.pointerType === 'touch' ? 0.005 : 0.004; yaw -= (ev.clientX - drag.x) * k; pitch = clamp(pitch - (ev.clientY - drag.y) * k, -1.3, 1.3); drag.x = ev.clientX; drag.y = ev.clientY; applyLook(); } return; }
+    const f = fingers.get(ev.pointerId); if (!f || !G) return;
+    f.x = ev.clientX; f.y = ev.clientY; f.maxR = Math.max(f.maxR, Math.hypot(f.x - f.x0, f.y - f.y0));
+    if (G.mode === 'pan') {
+      if (f.id !== G.id || f.maxR <= 10 && !G.started) return;
+      if (!G.started) { G.started = true; clearTimeout(press); G.A = groundPoint(f.x0, f.y0); }
+      anchorTo(G.A, f.x, f.y); keepAboveGround();
+      const now = performance.now(); samples.push({ t: now, x: controls.target.x, z: controls.target.z }); while (samples.length > 2 && now - samples[0].t > 120) samples.shift();
+    } else if (G.mode === 'two') {
+      const a = fingers.get(G.ids[0]), b = fingers.get(G.ids[1]); if (!a || !b) return;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (!G.sub) {
+        const dax = a.x - G.a0.x, day = a.y - G.a0.y, dbx = b.x - G.b0.x, dby = b.y - G.b0.y, ra = Math.hypot(dax, day), rb = Math.hypot(dbx, dby);
+        if (ra <= 10 && rb <= 10) return; if (Math.min(ra, rb) < 6 && Math.max(ra, rb) < 20) return;
+        const tilt = day * dby > 0 && Math.abs(day) > 6 && Math.abs(dby) > 6 && Math.abs(day) > Math.abs(dax) && Math.abs(dby) > Math.abs(dbx) && Math.abs(d - G.d0) < Math.max(20, 0.2 * G.d0) && Math.abs(Math.sin(G.uh0)) < 0.9;
+        G.sub = tilt ? 'tilt' : 'pinch'; G.tapOK = false;
+      }
+      if (G.sub === 'tilt') { setCam({ d: G.s0.d, az: G.s0.az, pol: clamp(G.s0.pol - ((my - G.my0) / innerHeight) * 2.1, MIN_POL, MAX_POL) }); keepAboveGround(); }
+      else {
+        const uh = Math.atan2(b.y - a.y, b.x - a.x), da = wrapA(uh - G.uh0) * 180 / Math.PI;
+        if (G.uhRef === null && Math.abs(da) >= 12) G.uhRef = uh;       // do 12° sa mapa neotáča (bez skoku)
+        const az = G.uhRef === null ? G.s0.az : G.s0.az + wrapA(uh - G.uhRef) * TWIST;
+        setCam({ d: clamp(G.s0.d * G.d0 / Math.max(1, d), MIN_D, MAX_D), pol: G.s0.pol, az }); anchorTo(G.A, mx, my); keepAboveGround();
+      }
+    }
+  }, true);
+  const TWIST = 1;   // smer otáčania: mapa sa točí spolu s prstami
+  function endTouch(ev, cancel) {
+    if (drag && drag.id === ev.pointerId) drag = null;
+    const f = fingers.get(ev.pointerId); if (!f) return;
+    clearTimeout(press); const now = performance.now(); fingers.delete(ev.pointerId);
+    if (G && G.mode === 'two') {
+      const wasTap = !cancel && G.tapOK && f.maxR <= 10 && now - G.t0 < 300;
+      if (wasTap) { const a = G.a0, b = G.b0; zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, 2); lastTapT = null; G = null; fingers.clear(); return; }
+      if (fingers.size === 1) { const r = [...fingers.values()][0]; r.x0 = r.x; r.y0 = r.y; r.maxR = 20; G = { mode: 'pan', id: r.id, A: null, started: false }; G.started = false; r.maxR = 0; G.rest = true; samples = []; return; }
+      if (fingers.size === 0) { G = null; return; }
+      return;
+    }
+    if (G && G.mode === 'pan' && fingers.size === 0) {
+      const wasTap = !cancel && !G.started && f.maxR <= 10 && now - f.t0 < 500;
+      if (wasTap) {
+        if (lastTapT && now - lastTapT.t < 300 && Math.hypot(f.x0 - lastTapT.x, f.y0 - lastTapT.y) < 30) { lastTapT = null; zoomAt(f.x0, f.y0, 0.5); }
+        else lastTapT = { x: f.x0, y: f.y0, t: now };
+      } else if (G.started && !cancel && samples.length > 1) {   // zotrvačnosť po potiahnutí
+        const s0 = samples[0], s1 = samples[samples.length - 1], dt = (s1.t - s0.t) / 1000;
+        if (dt > 0.01 && now - s1.t < 80) { const vx = (s1.x - s0.x) / dt, vz = (s1.z - s0.z) / dt; if (Math.hypot(vx, vz) > 5) inertia = { vx, vz }; }
+      }
+      G = null;
+    }
+  }
+  window.addEventListener('pointerup', ev => endTouch(ev, false), true); window.addEventListener('pointercancel', ev => endTouch(ev, true), true);
+  // OrbitControls nesmie dostať dotyky (mapu ovláda vlastná obsluha vyššie)
+  ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(t => window.addEventListener(t, ev => { if (ev.target === canvas && !walk) ev.stopImmediatePropagation(); }, { capture: true, passive: false }));
   // joystick pre chôdzu na dotykových zariadeniach
   const joy = $('joy'), knob = $('knob'); let jv = { x: 0, y: 0 }, jid = null;
   function joyMove(ev) { const r = joy.getBoundingClientRect(), R = r.width / 2; let dx = ev.clientX - r.left - R, dy = ev.clientY - r.top - R; const m = Math.hypot(dx, dy); if (m > R) { dx *= R / m; dy *= R / m; } jv = { x: dx / R, y: dy / R }; knob.style.transform = `translate(${dx}px,${dy}px)`; }
@@ -399,7 +489,7 @@
       if (jid !== null) { const m = Math.hypot(jv.x, jv.y); if (m > 0.15) { f = -jv.y; s = jv.x; sp = (3.5 + 8.5 * Math.max(0, (m - 0.75) / 0.25)) * dt; } }   // joystick: okraj = beh
       if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
-    } else controls.update();
+    } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
     update(now); renderer.render(scene, camera);
   }
   (async function init() {

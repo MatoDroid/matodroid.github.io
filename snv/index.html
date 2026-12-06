@@ -8,6 +8,11 @@
 :root{--panel:#18211d;--fg:#e6ece8;--muted:#97a69e;--line:#2f3d36;--accent:#e0794a;--sky:#26384a}
 html,body{height:100%;margin:0;background:var(--sky);color:var(--fg);font:14px "Segoe UI",system-ui,sans-serif;overflow:hidden}
 canvas{display:block;width:100%;height:100%;touch-action:none}
+#rb{position:absolute;right:12px;top:64px;display:flex;flex-direction:column;gap:8px;align-items:center;z-index:2}
+#rb button{width:44px;height:44px;padding:0;border-radius:50%;background:rgba(24,33,29,.82);border:1px solid var(--line);font:600 14px inherit;color:var(--fg);display:flex;align-items:center;justify-content:center}
+#needle{display:inline-block;color:#e0794a;font-size:18px;line-height:1;transition:none}
+#tiltwrap{width:44px;height:120px;border-radius:22px;background:rgba(24,33,29,.82);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+#tilt{writing-mode:vertical-lr;direction:rtl;height:100px;width:24px;margin:0;accent-color:#e0794a}
 #joy{position:absolute;left:50%;bottom:70px;width:120px;height:120px;margin-left:-60px;border-radius:50%;background:rgba(24,33,29,.35);border:2px solid rgba(230,236,232,.5);display:none;touch-action:none;z-index:3}
 #knob{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:rgba(224,121,74,.9);pointer-events:none}
 @media (max-width:600px){.panel{width:calc(100% - 24px)}.hint{max-width:calc(100% - 170px)}#edit{width:auto!important;left:12px}}
@@ -50,6 +55,7 @@ label{display:flex;align-items:center;gap:8px;padding:2px 0;cursor:pointer}
   </div>
 </div>
 <div id="badge">PEŠO · Esc = späť</div>
+<div id="rb"><button id="bComp" title="Natočiť na sever"><span id="needle">▲</span></button><button id="b2d" title="Prepnúť 2D / 3D">2D</button><div id="tiltwrap" title="Náklon"><input type="range" id="tilt" min="0" max="100" value="60"></div><button id="bZin" title="Priblížiť">+</button><button id="bZout" title="Oddialiť">−</button></div>
 <div id="joy"><div id="knob"></div></div>
 <button id="btnEdit" style="display:none;position:absolute;right:12px;bottom:12px;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">✎ Úprava budov</button>
 <div id="edit" style="display:none;position:absolute;right:12px;bottom:48px;width:340px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.6">
@@ -66,7 +72,7 @@ label{display:flex;align-items:center;gap:8px;padding:2px 0;cursor:pointer}
 <button id="edReset">Vynulovať model</button> <button id="edCopy">Kopírovať hodnoty</button>
 <textarea id="edTxt" readonly style="display:none;width:100%;height:50px;margin-top:4px;font:11px monospace"></textarea>
 <div style="color:var(--muted);margin-top:4px">Smery „dopredu/vľavo“ sú podľa pohľadu kamery. Zmeny sa ukladajú v prehliadači; po dokončení pošli skopírované hodnoty.</div></div>
-<details class="hint"><summary>ⓘ Ovládanie a zdroje dát</summary><b>Myš:</b> ťahaj = otáčaj, koliesko = priblíž, pravé = posuň, dvojklik = postav sa tam. <b>Pešo:</b> W A S D, Shift = rýchlejšie, ťahaj = pohľad, Esc = späť.<br><b>Prsty:</b> 1 prst = posun, 2 prsty = štipnutím priblíž, ťahaním oboch otáčaj (do strán) a nakláňaj (hore/dole), dvojité ťuknutie = postav sa tam. <b>Pešo:</b> joystick dole = chôdza (na okraji beh), ťahaj = pohľad, dvojité ťuknutie = presun, ✕ hore = späť.<br><span style="color:#97a69e">Dáta: ÚGKK SR (DMR 5.0, LIDAR, ortofoto), © prispievatelia OpenStreetMap, Pasport svetelných miest (mesto Spišská Nová Ves).</span></details>
+<details class="hint"><summary>ⓘ Ovládanie a zdroje dát</summary><b>Myš:</b> ťahaj = otáčaj, koliesko = priblíž, pravé = posuň, dvojklik = postav sa tam. <b>Pešo:</b> W A S D, Shift = rýchlejšie, ťahaj = pohľad, Esc = späť.<br><b>Prsty:</b> 1 prst = posun (bod pod prstom drží), štipnutie = priblíž, otočenie dvoch prstov = otoč mapu, 2 prsty ťahom hore/dole = náklon, dvojité ťuknutie = priblíž, ťuknutie dvoma prstami = oddiaľ, dlhé podržanie = postav sa tam. Vpravo: kompas, 2D/3D, náklon. <b>Pešo:</b> joystick dole = chôdza (na okraji beh), ťahaj = pohľad, ✕ hore = späť.<br><span style="color:#97a69e">Dáta: ÚGKK SR (DMR 5.0, LIDAR, ortofoto), © prispievatelia OpenStreetMap, Pasport svetelných miest (mesto Spišská Nová Ves).</span></details>
 <script src="lib/three.min.js"></script>
 <script src="lib/OrbitControls.js?v=20261127"></script>
 <script src="lib/DRACOLoader.js"></script>
