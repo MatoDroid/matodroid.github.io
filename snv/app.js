@@ -725,7 +725,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   $('busSpeed').addEventListener('change', e => { const c = busClock().getTime(); BUS.t0 = c; BUS.p0 = performance.now(); BUS.speed = +e.target.value; });
   // ---- zvislé dopravné značky (pasport dopravného značenia mesta SNV -> znacky.json z praca/20_znacky.py)
   const DZ = { data: null, on: true, posts: [], last: 0, mat: {} };
-  fetch('znacky.json?v=' + GLB_VER).then(r => r.json()).then(a => { DZ.data = a; }).catch(() => {});
+  fetch('znacky.json?v=' + Date.now()).then(r => r.json()).then(a => { DZ.data = a; }).catch(() => {});
   const RED = '#c8102e', BLU = '#0b4ea2', YEL = '#ffcc00';
   function dzKind(c) {
     if (c === '20100') return 'give'; if (c === '20200') return 'stop';
