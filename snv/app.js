@@ -997,7 +997,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function smBuild(s, i) {
     const g = new THREE.Group(), f = smTex(s), L = s.t === 'auto' ? (s.arm === true ? 4 : +s.arm || 0) : 0, arm = L > 0.2, top = arm ? 6.2 : (s.t === 'auto' ? 2.6 : 2.2) + f.h;
     const pole = new THREE.Mesh(DZPOLE, SMPOLE); pole.scale.set(2.5, top, 2.5); g.add(pole);
-    const head = new THREE.Group(); head.position.set(arm ? -L : 0, arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
+    const head = new THREE.Group(); head.position.set((arm ? -L : 0) + (+s.b || 0), arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
     if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(L + 0.2, 0.12, 0.12), SMPOLE); a.position.set(-L / 2 + 0.05, top - 0.06, 0.12); g.add(a); }
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, f.h, 0.22), SMBOX); head.add(box);
     const face = new THREE.Mesh(DZPLANE, f.m); face.scale.set(0.3, f.h - 0.04, 1); face.position.z = 0.111; head.add(face); g.add(head);
@@ -1021,12 +1021,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     SM.arrow.visible = !!s && $('sem').style.display === 'block';
     if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
     $('smN').textContent = `(${SM.list.length} ks)`;
-    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}</option>`).join('');
+    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}${+s.b ? ' bok ' + s.b : ''}</option>`).join('');
     $('smKl').innerHTML = [...new Set(SM.list.map(s => s.k).filter(Boolean))].map(k => `<option value="${k}">`).join('');
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
@@ -1090,6 +1090,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); }));
     $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' ? Math.max(0, +$('smArm').value || 0) : 0; });
     $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
+    $('smB').onchange = () => smChange(s => { s.b = Math.round((+$('smB').value || 0) * 100) / 100; if (!s.b) delete s.b; });
     $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
     document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smChange(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
     $('smFace').onclick = () => smChange(smFaceCam);
