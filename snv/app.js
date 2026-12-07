@@ -729,6 +729,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const RED = '#c8102e', BLU = '#0b4ea2', YEL = '#ffcc00';
   function dzKind(c) {
     if (c === '20100') return 'give'; if (c === '20200') return 'stop';
+    if (c === 'IP1' || c === 'IP2') return 'okruh'; if (c === '36400') return 'arrowplate'; if (c === '37100') return 'green'; if (c === 'C25') return 'lanes';
     if (c === '30200' || c === '30300') return 'main';
     if (/^1\d{4}$/.test(c) || c === 'P7') return 'warn';
     if (c === '26800' || c === '26900') return 'zone';
@@ -737,7 +738,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (/^5\d{4}$/.test(c) || c === 'E1') return 'plate';
     return 'blueS';
   }
-  const DZSIZE = { give: [0.9, 0.8], stop: [0.7, 0.7], main: [0.7, 0.7], warn: [0.9, 0.8], zone: [0.6, 0.8], ring: [0.7, 0.7], blueC: [0.7, 0.7], blueS: [0.7, 0.7], plate: [0.6, 0.3] };
+  const DZSIZE = { give: [0.9, 0.8], stop: [0.7, 0.7], main: [0.7, 0.7], warn: [0.9, 0.8], zone: [0.6, 0.8], ring: [0.7, 0.7], blueC: [0.7, 0.7], blueS: [0.7, 0.7], plate: [0.6, 0.3], okruh: [0.5, 0.5], arrowplate: [1.0, 0.25], green: [0.9, 0.6], lanes: [0.7, 0.9] };
   function arrowPath(x, w, pts) { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a * w, b * w) : x.moveTo(a * w, b * w)); x.closePath(); x.fill(); }
   function dzSymbol(x, c, S, col) {        // biely/čierny piktogram v strede značky veľkosti S
     x.fillStyle = col; x.strokeStyle = col; x.lineCap = 'round'; x.lineJoin = 'round';
@@ -763,6 +764,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       case '13500': [RED, YEL, '#1a9a3a'].forEach((cc, k) => { x.fillStyle = cc; x.beginPath(); x.arc(S / 2, S * (0.4 + k * 0.14), S * 0.055, 0, 7); x.fill(); }); break;
       case '14100': walker(0.42, 0.75); walker(0.6, 0.6); break;
       case '15100': case '15300': case '15212': txt('✕', 0.4); break;
+      case '20300': case '30400': {     // prednosť protiidúcich / pred protiidúcimi: dve opačné šípky
+        const mine = c === '20300' ? RED : '#fff', other = c === '20300' ? '#111' : RED;
+        const ar = (cx, up, cc, sc) => { x.save(); x.translate(cx * S, S / 2); if (!up) x.rotate(Math.PI); x.scale(sc, sc); x.fillStyle = cc; x.fillRect(-S * 0.035, -S * 0.12, S * 0.07, S * 0.4); x.beginPath(); x.moveTo(-S * 0.11, -S * 0.1); x.lineTo(0, -S * 0.3); x.lineTo(S * 0.11, -S * 0.1); x.fill(); x.restore(); };
+        ar(0.62, true, mine, c === '30400' ? 1.1 : 1); ar(0.38, false, other, c === '30400' ? 0.8 : 1); break;
+      }
+      case '23300': x.fillStyle = col; x.fillRect(S * 0.22, S * 0.38, S * 0.36, S * 0.22); x.fillRect(S * 0.58, S * 0.45, S * 0.16, S * 0.15); [0.32, 0.66].forEach(a => { x.beginPath(); x.arc(a * S, S * 0.63, S * 0.05, 0, 7); x.fill(); }); break;
+      case 'IP5': x.fillRect(S * 0.22, S * 0.15, S * 0.16, S * 0.7); x.fillRect(S * 0.38, S * 0.47, S * 0.24, S * 0.06); x.fillRect(S * 0.6, S * 0.32, S * 0.2, S * 0.34); x.fillStyle = RED; x.fillRect(S * 0.66, S * 0.38, S * 0.08, S * 0.22); break;
       default: txt(dzKind(c) === 'warn' ? '!' : c.replace(/^(\d{3})(\d{2})$/, (m, a, b) => b === '00' ? a : a + '-' + b), dzKind(c) === 'warn' ? 0.42 : 0.2);
     }
   }
@@ -802,6 +810,29 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       else if (c === '50683') { x.fillStyle = BLU; x.fillRect(W / 2 - 40, 22, 80, H - 44); }
       else if (c === '53300') { x.font = 'bold 60px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('€', W / 2, H / 2 + 3); }
       else for (let k2 = 0; k2 < 2; k2++) x.fillRect(W * 0.18, H * (0.34 + k2 * 0.24), W * (k2 ? 0.45 : 0.64), H * 0.1);
+    } else if (k === 'okruh') {      // IP1 okruh (zelený pruh), IP2 zmena smeru okruhu (zelená šípka)
+      x.fillStyle = '#111'; x.beginPath(); x.roundRect ? x.roundRect(0, 0, W, H, 26) : x.rect(0, 0, W, H); x.fill();
+      x.fillStyle = '#fff'; x.beginPath(); x.roundRect ? x.roundRect(10, 10, W - 20, H - 20, 18) : x.rect(10, 10, W - 20, H - 20); x.fill();
+      x.fillStyle = '#00923f';
+      if (c === 'IP1') x.fillRect(12, H * 0.38, W - 24, H * 0.24);
+      else poly([[14, H / 2], [W * 0.26, H * 0.36], [W - 12, H * 0.36], [W * 0.86, H / 2], [W - 12, H * 0.64], [W * 0.26, H * 0.64]]), x.fill();
+    } else if (k === 'arrowplate') { // 364 šípový smerník: biela šípka s nápisom
+      poly([[2, 2], [W * 0.88, 2], [W - 2, H / 2], [W * 0.88, H - 2], [2, H - 2]]); x.fillStyle = '#111'; x.fill();
+      x.save(); x.translate(W / 2, H / 2); x.scale(0.93, 0.8); x.translate(-W / 2, -H / 2); poly([[2, 2], [W * 0.88, 2], [W - 2, H / 2], [W * 0.88, H - 2], [2, H - 2]]); x.fillStyle = '#fff'; x.fill(); x.restore();
+      x.fillStyle = '#111'; x.fillRect(W * 0.12, H * 0.42, W * 0.6, H * 0.16);
+    } else if (k === 'green') {      // 371 nepriama návesť na diaľnici
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#00703c'; x.fillRect(8, 8, W - 16, H - 16);
+      x.fillStyle = '#fff'; x.fillRect(W * 0.46, H * 0.4, W * 0.08, H * 0.45); arrowPath(x, 1, [[W / 2, H * 0.15], [W * 0.4, H * 0.42], [W * 0.6, H * 0.42]]);
+      for (let k2 = 0; k2 < 2; k2++) { x.fillRect(W * 0.1, H * (0.3 + k2 * 0.25), W * 0.25, H * 0.08); x.fillRect(W * 0.65, H * (0.3 + k2 * 0.25), W * 0.25, H * 0.08); }
+    } else if (k === 'lanes') {      // C25 radenie do jazdných pruhov: biele šípky pre každý pruh
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = BLU; x.fillRect(10, 10, W - 20, H - 20);
+      x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = 16; x.lineCap = 'butt';
+      [W * 0.25, W * 0.5, W * 0.75].forEach((cx, i) => {
+        x.beginPath(); x.moveTo(cx, H - 30); x.lineTo(cx, H * 0.4); const ex = cx + (i - 1) * W * 0.07; x.lineTo(ex, H * 0.25); x.stroke();
+        const dx = ex - cx, dy = H * 0.25 - H * 0.4, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+        poly([[ex + ux * 34, H * 0.25 + uy * 34], [ex - uy * 22, H * 0.25 + ux * 22], [ex + uy * 22, H * 0.25 - ux * 22]]); x.fill();
+      });
+      x.fillRect(W * 0.375 - 3, H * 0.45, 6, H * 0.5); x.fillRect(W * 0.625 - 3, H * 0.45, 6, H * 0.5);
     } else {          // modrá štvorcová (informatívna)
       x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = BLU; x.fillRect(10, 10, W - 20, H - 20);
       if (c === '32500') { poly([[W / 2, 34], [W - 34, H - 40], [34, H - 40]]); x.fillStyle = '#fff'; x.fill(); x.fillStyle = '#111'; for (let k2 = 0; k2 < 4; k2++) x.fillRect(64 + k2 * 34, H - 74, 18, 26); x.save(); x.translate(W * 0.18, H * 0.06); x.scale(0.64, 0.64); dzSymbol(x, '22000', S, '#111'); x.restore(); }
