@@ -967,6 +967,122 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     });
   }
   $('lDz').addEventListener('change', e => { DZ.on = e.target.checked; DZ.last = 0; });
+  // ---- editor semaforov (adresa s ?semafory): poloha, natočenie, typ a ovládané smery -> semafory.json
+  const SM = { list: [], sel: -1, mode: '', g: new THREE.Group(), mats: {} };
+  scene.add(SM.g);
+  function smTex(s) {          // líce návestidla: 3 svetlá (vozidlá) alebo 2 (chodci/cyklisti), so šípkami pre smery
+    const key = s.t + (s.s || []).join('') + (s.on === undefined ? '' : s.on); if (SM.mats[key]) return SM.mats[key];
+    const n = s.t === 'auto' ? 3 : 2, W = 64, H = 64 * n + 16, [cv, x] = cvs(W, H);
+    x.fillStyle = '#1b1d1f'; x.fillRect(0, 0, W, H);
+    const cols = n === 3 ? ['#e8231f', '#f6b400', '#18c04c'] : ['#e8231f', '#18c04c'];
+    const all = !s.s || s.s.length === 0 || s.s.length === 3;
+    cols.forEach((c, i) => {
+      const cy = 8 + 64 * i + 32, lit = s.on === undefined ? true : s.on === i;
+      x.fillStyle = '#050505'; x.beginPath(); x.arc(W / 2, cy, 26, 0, 7); x.fill();
+      x.fillStyle = c; x.globalAlpha = lit ? 1 : 0.18;
+      if (s.t === 'auto' && all) { x.beginPath(); x.arc(W / 2, cy, 23, 0, 7); x.fill(); }
+      else {
+        x.save(); x.translate(W / 2, cy);
+        if (s.t === 'chodci') { x.beginPath(); x.arc(0, -14, 5, 0, 7); x.fill(); x.fillRect(-5, -8, 10, 16); x.fillRect(-5, 6, 4, 13); x.fillRect(2, 6, 4, 13); }
+        else if (s.t === 'cyklo') { x.lineWidth = 4; x.strokeStyle = c; [-10, 10].forEach(d => { x.beginPath(); x.arc(d, 7, 8, 0, 7); x.stroke(); }); x.beginPath(); x.moveTo(-10, 7); x.lineTo(-2, -8); x.lineTo(10, 7); x.stroke(); }
+        else (s.s || []).forEach(d => { x.save(); x.rotate({ L: -Math.PI / 2, S: 0, R: Math.PI / 2 }[d]); x.fillRect(-3, -4, 6, 20); x.beginPath(); x.moveTo(-11, -2); x.lineTo(0, -19); x.lineTo(11, -2); x.fill(); x.restore(); });
+        x.restore();
+      }
+      x.globalAlpha = 1;
+    });
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+    return SM.mats[key] = { h: 0.3 * n + 0.08, m: new THREE.MeshBasicMaterial({ map: tex }) };
+  }
+  const SMPOLE = new THREE.MeshLambertMaterial({ color: 0x5b6066 }), SMBOX = new THREE.MeshLambertMaterial({ color: 0x1b1d1f });
+  function smBuild(s, i) {
+    const g = new THREE.Group(), f = smTex(s), arm = s.t === 'auto' && s.arm, top = arm ? 6.2 : (s.t === 'auto' ? 2.6 : 2.2) + f.h;
+    const pole = new THREE.Mesh(DZPOLE, SMPOLE); pole.scale.set(2.5, top, 2.5); g.add(pole);
+    const head = new THREE.Group(); head.position.set(arm ? -4.0 : 0, arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
+    if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.12), SMPOLE); a.position.set(-2.05, top - 0.06, 0.12); g.add(a); }
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, f.h, 0.22), SMBOX); head.add(box);
+    const face = new THREE.Mesh(DZPLANE, f.m); face.scale.set(0.3, f.h - 0.04, 1); face.position.z = 0.111; head.add(face); g.add(head);
+    g.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a));
+    g.userData.face = face; g.userData.i = i;
+    return g;
+  }
+  function smArrow() {        // ukazovateľ smeru svetla pre vybraný semafor
+    const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true, opacity: .9 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.05, 6), m); b.position.z = 3; g.add(b);
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.4, 12), m); c.rotation.x = Math.PI / 2; c.position.z = 6.6; g.add(c);
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.2, 24), m); r.rotation.x = -Math.PI / 2; g.add(r);
+    g.renderOrder = 998; g.traverse(o => o.renderOrder = 998); return g;
+  }
+  SM.arrow = smArrow(); SM.arrow.visible = false; scene.add(SM.arrow);
+  function smStore() { try { localStorage.setItem('semafory', JSON.stringify(SM.list)); } catch (e) { } }
+  function smRender() {
+    while (SM.g.children.length) { const c = SM.g.children[0]; c.traverse(o => { if (o.isMesh && o.geometry !== DZPOLE && o.geometry !== DZPLANE) o.geometry.dispose(); }); SM.g.remove(c); }
+    SM.list.forEach((s, i) => { const h = heightAt(s.x, -s.y); const g = smBuild(s, i); g.position.set(s.x, (h === h ? h : 0) + 0.12, -s.y); SM.g.add(g); });
+    const s = SM.list[SM.sel];
+    SM.arrow.visible = !!s && $('sem').style.display === 'block';
+    if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
+    $('smN').textContent = `(${SM.list.length} ks)`;
+    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') : ''}</option>`).join('');
+    $('smKl').innerHTML = [...new Set(SM.list.map(s => s.k).filter(Boolean))].map(k => `<option value="${k}">`).join('');
+    if (s) {
+      document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
+      $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
+      $('smArm').checked = !!s.arm; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
+    }
+    $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
+    $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
+  }
+  function smChange(fn) { const s = SM.list[SM.sel]; if (!s) return; fn(s); smStore(); smRender(); }
+  const smFaceCam = (s) => { s.a = Math.atan2(-camera.position.z - s.y, camera.position.x - s.x); };
+  function smClick(p) {
+    const x = Math.round(p.x * 100) / 100, y = Math.round(-p.z * 100) / 100;
+    if (SM.mode === 'add') {
+      const t = document.querySelector('input[name=smT]:checked').value;
+      const s = { k: $('smK').value.trim(), t, s: t === 'auto' ? ['L', 'S', 'R'].filter(d => $('sm' + d).checked) : [], arm: t === 'auto' && $('smArm').checked, x, y, a: 0 };
+      smFaceCam(s); SM.list.push(s); SM.sel = SM.list.length - 1;
+    } else if (SM.mode === 'move') { const s = SM.list[SM.sel]; if (s) { s.x = x; s.y = y; } SM.mode = ''; }
+    smStore(); smRender();
+  }
+  async function smInit() {
+    if (!/semafor/i.test(location.search)) return;
+    let saved = null; try { saved = JSON.parse(localStorage.getItem('semafory') || 'null'); } catch (e) { }
+    if (!saved) { try { const r = await fetch('semafory.json?v=' + Date.now()); if (r.ok) saved = await r.json(); } catch (e) { } }
+    SM.list = saved || []; SM.sel = SM.list.length ? 0 : -1;
+    $('btnSem').style.display = 'block';
+    $('btnSem').onclick = () => { const e = $('sem'); e.style.display = e.style.display === 'block' ? 'none' : 'block'; if (e.style.display !== 'block') SM.mode = ''; smRender(); };
+    $('smAdd').onclick = () => { SM.mode = SM.mode === 'add' ? '' : 'add'; smRender(); };
+    $('smMove').onclick = () => { if (SM.sel >= 0) { SM.mode = 'move'; smRender(); } };
+    $('smSel').onchange = e => { SM.sel = +e.target.value; smRender(); };
+    $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
+    document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t !== 'auto') { s.s = []; s.arm = false; } else if (!s.s || !s.s.length) s.s = ['S']; }));
+    ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); }));
+    $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' && $('smArm').checked; });
+    $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
+    $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
+    document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smChange(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
+    $('smFace').onclick = () => smChange(smFaceCam);
+    $('smDel').onclick = () => { if (SM.sel < 0 || !confirm('Zmazať vybraný semafor?')) return; SM.list.splice(SM.sel, 1); SM.sel = Math.min(SM.sel, SM.list.length - 1); smStore(); smRender(); };
+    $('smDup').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; SM.list.push(Object.assign({}, s, { s: [...(s.s || [])], x: s.x + 1, y: s.y + 1 })); SM.sel = SM.list.length - 1; smStore(); smRender(); };
+    const out = () => JSON.stringify(SM.list.map(s => Object.assign({}, s, { a: Math.round(s.a * 1000) / 1000 })));
+    $('smCopy').onclick = () => { const t = $('smTxt'); t.style.display = 'block'; t.value = out(); t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { } };
+    $('smSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out()], { type: 'application/json' })); a.download = 'semafory.json'; a.click(); };
+    $('smLoad').onclick = () => {
+      const t = $('smTxt'); if (t.style.display !== 'block' || !t.value.trim()) { t.style.display = 'block'; t.value = ''; t.placeholder = 'vlož obsah semafory.json a stlač znova „Vložiť text“'; t.focus(); return; }
+      try { const d = JSON.parse(t.value); if (!Array.isArray(d)) throw 0; if (!confirm(`Nahradiť ${SM.list.length} semaforov ${d.length} načítanými?`)) return; SM.list = d; SM.sel = d.length ? 0 : -1; smStore(); smRender(); } catch (e) { alert('Neplatný text'); }
+    };
+    // klik do mapy (bez ťahania) pri pridávaní/presúvaní; klik na semafor ho vyberie
+    let down = null;
+    canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    canvas.addEventListener('pointerup', e => {
+      if (!down || $('sem').style.display !== 'block') return; const d = down; down = null;
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+      if (SM.mode) { const p = pick(e); if (p) smClick(p); return; }
+      const r = canvas.getBoundingClientRect(), rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+      const hit = rc.intersectObjects(SM.g.children, true)[0];
+      if (hit) { let o = hit.object; while (o && o.userData.i === undefined) o = o.parent; if (o) { SM.sel = o.userData.i; smRender(); } }
+    });
+    setInterval(() => { SM.g.children.forEach(g => { const s = SM.list[g.userData.i]; if (!s) return; const h = heightAt(s.x, -s.y); if (h === h) g.position.y = h + 0.12; }); const s = SM.list[SM.sel]; if (s) { const h = heightAt(s.x, -s.y); if (h === h) SM.arrow.position.y = h + 0.4; } }, 2000);   // dorovnanie výšky po načítaní detailného terénu
+    smRender();
+  }
   let last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -986,7 +1102,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
       // štart: centrum mesta (dlaždica 3_6)
-      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial };
+      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial }; smInit();
       $('loader').style.display = 'none'; requestAnimationFrame(loop);
     } catch (e) { $('lmsg').textContent = 'Chyba: ' + e.message; console.error(e); }
   })();

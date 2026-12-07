@@ -76,6 +76,24 @@ label{display:flex;align-items:center;gap:8px;padding:2px 0;cursor:pointer}
 <button id="edReset">Vynulovať model</button> <button id="edCopy">Kopírovať hodnoty</button>
 <textarea id="edTxt" readonly style="display:none;width:100%;height:50px;margin-top:4px;font:11px monospace"></textarea>
 <div style="color:var(--muted);margin-top:4px">Smery „dopredu/vľavo“ sú podľa pohľadu kamery. Zmeny sa ukladajú v prehliadači; po dokončení pošli skopírované hodnoty.</div></div>
+<button id="btnSem" style="display:none;position:absolute;right:130px;bottom:12px;background:var(--panel);color:inherit;border:1px solid var(--line);border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer">🚦 Semafory</button>
+<div id="sem" style="display:none;position:absolute;right:12px;bottom:48px;width:350px;max-height:calc(100% - 70px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.6">
+<b>Semafory</b> <span id="smN" style="color:var(--muted)"></span><br>
+<label>Križovatka <input id="smK" list="smKl" placeholder="napr. Elektrárenská – Školská" style="flex:1"><datalist id="smKl"></datalist></label>
+<button id="smAdd" class="primary">+ Pridať klikom do mapy</button> <span id="smMode" style="color:var(--accent)"></span>
+<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px">
+<select id="smSel" style="width:60%"></select> <button id="smGo">Choď tam</button>
+<div style="margin:4px 0"><label style="display:inline-flex"><input type="radio" name="smT" value="auto" checked> vozidlá (3 svetlá)</label> <label style="display:inline-flex;margin-left:8px"><input type="radio" name="smT" value="chodci"> chodci</label> <label style="display:inline-flex;margin-left:8px"><input type="radio" name="smT" value="cyklo"> cyklisti</label></div>
+<div id="smSm">Ovláda smery: <label style="display:inline-flex"><input type="checkbox" id="smL"> ↰ vľavo</label> <label style="display:inline-flex"><input type="checkbox" id="smS" checked> ↑ rovno</label> <label style="display:inline-flex"><input type="checkbox" id="smR"> ↱ vpravo</label></div>
+<label><input type="checkbox" id="smArm"> na výložníku nad vozovkou</label>
+<div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:4px 0;text-align:center">
+<button data-r="15">⟲15°</button><button data-r="3">⟲3°</button><button id="smFace" title="Líce semafora sa otočí ku kamere – postav kameru tam, odkiaľ prichádzajú autá/chodci">ku mne</button><button data-r="-3">⟳3°</button><button data-r="-15">⟳15°</button></div>
+<button id="smMove">Presunúť klikom</button> <button id="smDup">Kópia</button> <button id="smDel">Zmazať</button><br>
+<label>Poznámka <input id="smP" style="flex:1"></label>
+</div>
+<div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><button id="smCopy">Kopírovať všetko</button> <button id="smSave">Stiahnuť súbor</button> <button id="smLoad">Vložiť text</button>
+<textarea id="smTxt" style="display:none;width:100%;height:60px;margin-top:4px;font:11px monospace"></textarea></div>
+<div style="color:var(--muted);margin-top:4px">Postup: zadaj križovatku → „Pridať klikom“ → klikni na miesto stĺpa (líce sa natočí ku kamere) → nastav typ a smery, doladí otočením. Žltý ukazovateľ = smer, kam svetlo svieti. Ukladá sa v tomto prehliadači; na konci mi pošli stiahnutý súbor.</div></div>
 <details class="hint"><summary>ⓘ Ovládanie a zdroje dát</summary><b>Myš:</b> ťahaj = otáčaj, koliesko = priblíž, pravé = posuň, dvojklik = postav sa tam. <b>Pešo:</b> W A S D, Shift = rýchlejšie, ťahaj = pohľad, Esc = späť.<br><b>Prsty:</b> 1 prst = posun (bod pod prstom drží), štipnutie = priblíž, otočenie dvoch prstov = otoč mapu, 2 prsty ťahom hore/dole = náklon, dvojité ťuknutie = priblíž, ťuknutie dvoma prstami = oddiaľ, dlhé podržanie = postav sa tam. Vpravo: kompas, 2D/3D, náklon. <b>Pešo:</b> joystick dole = chôdza (na okraji beh), ťahaj = pohľad, ✕ hore = späť.<br><span style="color:#97a69e">Dáta: ÚGKK SR (DMR 5.0, LIDAR, ortofoto), © prispievatelia OpenStreetMap, Pasport svetelných miest a Pasport dopravného značenia (mesto Spišská Nová Ves), dopravné značky na cestách II. triedy: www.cdb.sk (Slovenská správa ciest), cestovné poriadky MHD eurobus, a.s. (platné od 13. 12. 2026; autobusy jazdia podľa nich, nie podľa skutočnej polohy).</span></details>
 <script src="lib/three.min.js"></script>
 <script src="lib/OrbitControls.js?v=20261127"></script>
