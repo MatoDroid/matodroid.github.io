@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261207f';
+  const GLB_VER = '20261207g';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -731,7 +731,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const DZTEXT = {
     '36000': [BLUx(), '#fff'], '36300': [BLUx(), '#fff'], 'IS13': [BLUx(), '#fff'], '37600': [BLUx(), '#fff'],
     '34050': ['#fff', '#111'], '34053': ['#fff', '#111'], '37700': ['#7b4a26', '#fff'],
-    '30500': ['#fff', '#111'], '30561': ['#fff', '#111'], '30600': ['#fff', '#111'], '30661': ['#fff', '#111'],
+    '30500': ['#fff', '#111'], '30700': ['#fff', '#111'], '30800': ['#fff', '#111'], 'IS12': [BLUx(), '#fff'], '51100': ['#fff', '#111'], '30561': ['#fff', '#111'], '30600': ['#fff', '#111'], '30661': ['#fff', '#111'],
     '50100': ['#fff', '#111'], '50200': ['#fff', '#111'], '50800': ['#fff', '#111'], '35500': ['#fff', '#111'],
   };
   const DZARROW = { '36400': [BLUx(), '#fff'], '36500': ['#00703c', '#fff'], '36600': ['#fff', '#111'], '36700': ['#7b4a26', '#fff'] };
@@ -745,13 +745,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (c === 'IP1' || c === 'IP2') return 'okruh'; if (c === '36400') return 'arrowplate'; if (c === '37100') return 'green'; if (c === 'C25') return 'lanes';
     if (c === '30200' || c === '30300') return 'main';
     if (/^1\d{4}$/.test(c) || c === 'P7') return 'warn';
-    if (c === '26800' || c === '26900') return 'zone';
+    if (c === '26800' || c === '26900') return 'zone'; if (c === '26400') return 'ring';
     if (/^(23|20[34]|233)/.test(c) || c === '20300') return 'ring';
     if (/^2[12]\d{3}$/.test(c) || c === 'C25') return 'blueC';
     if (/^5\d{4}$/.test(c) || /^E\d/.test(c)) return 'plate';
     return 'blueS';
   }
   const DZSIZE = { give: [0.9, 0.8], stop: [0.7, 0.7], main: [0.7, 0.7], warn: [0.9, 0.8], zone: [0.6, 0.8], ring: [0.7, 0.7], blueC: [0.7, 0.7], blueS: [0.7, 0.7], plate: [0.6, 0.3], okruh: [0.5, 0.5], arrowplate: [1.0, 0.25], green: [0.9, 0.6], lanes: [0.7, 0.9], chevron: [1.0, 0.25], rail: [0.45, 1.3] };
+  function poly3(x, p, S) { x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a * S, b * S) : x.moveTo(a * S, b * S)); x.closePath(); x.fill(); }
   function arrowPath(x, w, pts) { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a * w, b * w) : x.moveTo(a * w, b * w)); x.closePath(); x.fill(); }
   function dzSymbol(x, c, S, col) {        // biely/čierny piktogram v strede značky veľkosti S
     x.fillStyle = col; x.strokeStyle = col; x.lineCap = 'round'; x.lineJoin = 'round';
@@ -800,6 +801,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         if (dzTxt) { x.fillStyle = '#fff'; let s = S * 0.12; do { x.font = `bold ${s}px Arial`; s -= 1; } while (x.measureText(dzTxt).width > S * 0.76 && s > 8); x.textAlign = 'center'; x.fillText(dzTxt, S / 2, S * 0.8); }
         break;
       }
+      case '11200': case '11300': { poly3(x, c === '11200' ? [[0.22, 0.52], [0.78, 0.72], [0.22, 0.72]] : [[0.22, 0.72], [0.78, 0.52], [0.78, 0.72]], S); x.font = `bold ${S * 0.14}px Arial`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText((dzTxt || '') + ' %', S / 2, S * 0.44); break; }
+      case '11430': x.lineWidth = S * 0.06; x.beginPath(); x.moveTo(S * 0.38, S * 0.8); x.lineTo(S * 0.38, S * 0.66); x.lineTo(S * 0.44, S * 0.52); x.lineTo(S * 0.44, S * 0.36); x.moveTo(S * 0.62, S * 0.8); x.lineTo(S * 0.62, S * 0.66); x.lineTo(S * 0.56, S * 0.52); x.lineTo(S * 0.56, S * 0.36); x.stroke(); break;
+      case '23352': x.fillRect(S * 0.24, S * 0.36, S * 0.34, S * 0.24); x.fillRect(S * 0.6, S * 0.42, S * 0.16, S * 0.18); [0.32, 0.5, 0.68].forEach(a => { x.beginPath(); x.arc(a * S, S * 0.64, S * 0.045, 0, 7); x.fill(); }); break;
+      case '40833': case '40838': x.fillStyle = '#fff'; x.fillRect(S * 0.12, S * 0.1, S * 0.05, S * 0.8); x.fillRect(S * 0.83, S * 0.1, S * 0.05, S * 0.8); txt('BUS', 0.22); if (c === '40838') { x.strokeStyle = RED; x.lineWidth = S * 0.06; x.beginPath(); x.moveTo(S * 0.15, S * 0.85); x.lineTo(S * 0.85, S * 0.15); x.stroke(); } break;
       case 'IP5': x.fillRect(S * 0.22, S * 0.15, S * 0.16, S * 0.7); x.fillRect(S * 0.38, S * 0.47, S * 0.24, S * 0.06); x.fillRect(S * 0.6, S * 0.32, S * 0.2, S * 0.34); x.fillStyle = RED; x.fillRect(S * 0.66, S * 0.38, S * 0.08, S * 0.22); break;
       default: txt(dzKind(c) === 'warn' ? '!' : c.replace(/^(\d{3})(\d{2})$/, (m, a, b) => b === '00' ? a : a + '-' + b), dzKind(c) === 'warn' ? 0.42 : 0.2);
     }
@@ -820,8 +825,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   function dzTextMaterial(c, txt) {     // tabuľa alebo šípka s nápisom
     const arrow = DZARROW[c], [bg, fg] = arrow || DZTEXT[c];
-    const small = /^(355|501|502|508)/.test(c);
-    const t2 = c === '50800' && txt && !/t$/i.test(txt) ? txt + ' t' : txt || '';
+    const small = /^(355|501|502|508|511)/.test(c);
+    const t2 = c === '50800' && txt && !/t$/i.test(txt) ? txt + ' t' : c === '51100' ? 'STOP ' + (txt || '') + (txt && !/m$/i.test(txt) ? ' m' : '') : txt || '';
     const lines = (small ? [t2] : dzLines(t2, 18)).slice(0, 4);
     const w = small ? (c === '35500' ? 0.35 : 0.6) : arrow ? 1.2 : 1.3, h = small ? (c === '35500' ? 0.22 : 0.3) : 0.12 + 0.17 * lines.length;
     const W = 512, H = Math.round(512 * h / w), [cv, x] = cvs(W, H);
@@ -830,7 +835,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     shape(8); x.fillStyle = bg; x.fill();
     const lh = (H - 16) / lines.length;
     lines.forEach((t, i) => dzFitText(x, t, arrow ? W * 0.45 : W / 2, 8 + lh * (i + 0.5), (arrow ? W * 0.78 : W) - 40, Math.min(lh * 0.72, 90), fg));
-    if (c === '30600' || c === '30661') { x.strokeStyle = RED; x.lineWidth = Math.max(10, H * 0.08); x.beginPath(); x.moveTo(16, H - 12); x.lineTo(W - 16, 12); x.stroke(); }
+    if (c === '30600' || c === '30661' || c === '30800') { x.strokeStyle = RED; x.lineWidth = Math.max(10, H * 0.08); x.beginPath(); x.moveTo(16, H - 12); x.lineTo(W - 16, 12); x.stroke(); }
     return [cv, w, h];
   }
   function dzMaterial(spec) {
@@ -872,6 +877,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const car = (cx, cy, col, sc) => { x.fillStyle = col; x.fillRect(cx - 30 * sc, cy - 6 * sc, 60 * sc, 22 * sc); x.fillRect(cx - 18 * sc, cy - 22 * sc, 36 * sc, 18 * sc); x.fillStyle = '#111'; [-18, 18].forEach(d => { x.beginPath(); x.arc(cx + d * sc, cy + 18 * sc, 8 * sc, 0, 7); x.fill(); }); };
       if (c === '23000') { x.fillStyle = RED; x.fill(); x.fillStyle = '#fff'; x.fillRect(40, H / 2 - 22, W - 80, 44); }
       else if (c === '27000') { x.fillStyle = RED; x.fill(); x.beginPath(); x.arc(W / 2, H / 2, 100, 0, 7); x.fillStyle = BLU; x.fill(); x.strokeStyle = RED; x.lineWidth = 22; x.beginPath(); x.moveTo(W / 2 - 70, H / 2 - 70); x.lineTo(W / 2 + 70, H / 2 + 70); x.moveTo(W / 2 + 70, H / 2 - 70); x.lineTo(W / 2 - 70, H / 2 + 70); x.stroke(); }
+      else if (c === '26400') { x.fillStyle = '#fff'; x.fill(); x.strokeStyle = '#999'; x.lineWidth = 6; x.stroke(); car(W / 2 - 38, H / 2, '#999', 1); car(W / 2 + 38, H / 2, '#999', 1); x.strokeStyle = '#222'; x.lineWidth = 4; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(W / 2 - 90 + i * 14, H / 2 + 90 + i * 14); x.lineTo(W / 2 + 90 + i * 14, H / 2 - 90 + i * 14); x.stroke(); } }
       else if (c === '26300') { x.fillStyle = '#fff'; x.fill(); x.strokeStyle = '#999'; x.lineWidth = 6; x.stroke(); num(txt || '', 110, '#888'); x.strokeStyle = '#222'; x.lineWidth = 4; for (let i = -2; i <= 2; i++) { x.beginPath(); x.moveTo(W / 2 - 90 + i * 14, H / 2 + 90 + i * 14); x.lineTo(W / 2 + 90 + i * 14, H / 2 - 90 + i * 14); x.stroke(); } }
       else if (/^(25300|24000|24300|25400|21510|21520|23350|23360)$/.test(c)) {
         x.fillStyle = RED; x.fill(); x.beginPath(); x.arc(W / 2, H / 2, 96, 0, 7); x.fillStyle = '#fff'; x.fill();
