@@ -995,10 +995,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   const SMPOLE = new THREE.MeshLambertMaterial({ color: 0x5b6066 }), SMBOX = new THREE.MeshLambertMaterial({ color: 0x1b1d1f });
   function smBuild(s, i) {
-    const g = new THREE.Group(), f = smTex(s), arm = s.t === 'auto' && s.arm, top = arm ? 6.2 : (s.t === 'auto' ? 2.6 : 2.2) + f.h;
+    const g = new THREE.Group(), f = smTex(s), L = s.t === 'auto' ? (s.arm === true ? 4 : +s.arm || 0) : 0, arm = L > 0.2, top = arm ? 6.2 : (s.t === 'auto' ? 2.6 : 2.2) + f.h;
     const pole = new THREE.Mesh(DZPOLE, SMPOLE); pole.scale.set(2.5, top, 2.5); g.add(pole);
-    const head = new THREE.Group(); head.position.set(arm ? -4.0 : 0, arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
-    if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.12), SMPOLE); a.position.set(-2.05, top - 0.06, 0.12); g.add(a); }
+    const head = new THREE.Group(); head.position.set(arm ? -L : 0, arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
+    if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(L + 0.2, 0.12, 0.12), SMPOLE); a.position.set(-L / 2 + 0.05, top - 0.06, 0.12); g.add(a); }
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, f.h, 0.22), SMBOX); head.add(box);
     const face = new THREE.Mesh(DZPLANE, f.m); face.scale.set(0.3, f.h - 0.04, 1); face.position.z = 0.111; head.add(face); g.add(head);
     g.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a));
@@ -1021,12 +1021,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     SM.arrow.visible = !!s && $('sem').style.display === 'block';
     if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
     $('smN').textContent = `(${SM.list.length} ks)`;
-    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') : ''}</option>`).join('');
+    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}</option>`).join('');
     $('smKl').innerHTML = [...new Set(SM.list.map(s => s.k).filter(Boolean))].map(k => `<option value="${k}">`).join('');
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').checked = !!s.arm; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
@@ -1037,7 +1037,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const x = Math.round(p.x * 100) / 100, y = Math.round(-p.z * 100) / 100;
     if (SM.mode === 'add') {
       const t = document.querySelector('input[name=smT]:checked').value;
-      const s = { k: $('smK').value.trim(), t, s: t === 'auto' ? ['L', 'S', 'R'].filter(d => $('sm' + d).checked) : [], arm: t === 'auto' && $('smArm').checked, x, y, a: 0 };
+      const s = { k: $('smK').value.trim(), t, s: t === 'auto' ? ['L', 'S', 'R'].filter(d => $('sm' + d).checked) : [], arm: t === 'auto' ? (+$('smArm').value || 0) : 0, x, y, a: 0 };
       smFaceCam(s); SM.list.push(s); SM.sel = SM.list.length - 1;
     } else if (SM.mode === 'move') { const s = SM.list[SM.sel]; if (s) { s.x = x; s.y = y; } SM.mode = ''; }
     smStore(); smRender();
@@ -1086,15 +1086,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smMove').onclick = () => { if (SM.sel >= 0) { SM.mode = 'move'; smRender(); } };
     $('smSel').onchange = e => { SM.sel = +e.target.value; smRender(); };
     $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
-    document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t !== 'auto') { s.s = []; s.arm = false; } else if (!s.s || !s.s.length) s.s = ['S']; }));
+    document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t !== 'auto') { s.s = []; s.arm = 0; } else if (!s.s || !s.s.length) s.s = ['S']; }));
     ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); }));
-    $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' && $('smArm').checked; });
+    $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' ? Math.max(0, +$('smArm').value || 0) : 0; });
     $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
     $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
     document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smChange(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
     $('smFace').onclick = () => smChange(smFaceCam);
     $('smDel').onclick = () => { if (SM.sel < 0 || !confirm('Zmazať vybraný semafor?')) return; SM.list.splice(SM.sel, 1); SM.sel = Math.min(SM.sel, SM.list.length - 1); smStore(); smRender(); };
-    $('smDup').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; SM.list.push(Object.assign({}, s, { s: [...(s.s || [])], x: s.x + 1, y: s.y + 1 })); SM.sel = SM.list.length - 1; smStore(); smRender(); };
+    $('smDup').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; SM.list.push(Object.assign({}, s, { s: [...(s.s || [])] })); SM.sel = SM.list.length - 1; smStore(); smRender(); };
     const out = () => JSON.stringify(SM.list.map(s => Object.assign({}, s, { a: Math.round(s.a * 1000) / 1000 })));
     $('smCopy').onclick = () => { const t = $('smTxt'); t.style.display = 'block'; t.value = out(); t.select(); try { navigator.clipboard.writeText(t.value); } catch (e) { } };
     $('smSave').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out()], { type: 'application/json' })); a.download = 'semafory.json'; a.click(); };

@@ -86,10 +86,10 @@ label{display:flex;align-items:center;gap:8px;padding:2px 0;cursor:pointer}
 <select id="smSel" style="width:60%"></select> <button id="smGo">Choď tam</button>
 <div style="margin:4px 0"><label style="display:inline-flex"><input type="radio" name="smT" value="auto" checked> vozidlá (3 svetlá)</label> <label style="display:inline-flex;margin-left:8px"><input type="radio" name="smT" value="chodci"> chodci</label> <label style="display:inline-flex;margin-left:8px"><input type="radio" name="smT" value="cyklo"> cyklisti</label></div>
 <div id="smSm">Ovláda smery: <label style="display:inline-flex"><input type="checkbox" id="smL"> ↰ vľavo</label> <label style="display:inline-flex"><input type="checkbox" id="smS" checked> ↑ rovno</label> <label style="display:inline-flex"><input type="checkbox" id="smR"> ↱ vpravo</label></div>
-<label><input type="checkbox" id="smArm"> na výložníku nad vozovkou</label>
+<label>Výložník <input type="number" id="smArm" value="0" min="0" max="15" step="0.5" style="width:56px"> m od stĺpa <span style="color:var(--muted)">(0 = svetlo na stĺpe)</span></label>
 <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:4px 0;text-align:center">
 <button data-r="15">⟲15°</button><button data-r="3">⟲3°</button><button id="smFace" title="Líce semafora sa otočí ku kamere – postav kameru tam, odkiaľ prichádzajú autá/chodci">ku mne</button><button data-r="-3">⟳3°</button><button data-r="-15">⟳15°</button></div>
-<button id="smMove">Presunúť klikom</button> <button id="smDup">Kópia</button> <button id="smDel">Zmazať</button><br>
+<button id="smMove">Presunúť klikom</button> <button id="smDup" title="Ďalšie svetlo na tom istom stĺpe">Kópia na stĺp</button> <button id="smDel">Zmazať</button><br>
 <label>Poznámka <input id="smP" style="flex:1"></label>
 </div>
 <div style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px"><button id="smCopy">Kopírovať všetko</button> <button id="smSave">Stiahnuť súbor</button> <button id="smLoad">Vložiť text</button>
