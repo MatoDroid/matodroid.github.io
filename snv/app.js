@@ -1042,6 +1042,39 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     } else if (SM.mode === 'move') { const s = SM.list[SM.sel]; if (s) { s.x = x; s.y = y; } SM.mode = ''; }
     smStore(); smRender();
   }
+  // ostré mestské ortofoto (10 cm, dlaždice zoom 20) pod editorom: lokálne x,y -> pixel Web Mercator (polynóm 3. st., chyba < 0,001 px)
+  const ORT = { mesh: null, c: null, gen: 0 }, OZ = 20, OURL = 'https://tiles.arcgis.com/tiles/z9muuypGqZUVpznM/arcgis/rest/services/OrtoV1/MapServer/tile/';
+  const OCX = [149552015.81073013, 10158.032751357652, -566.3555903490648, 0.09984215852341549, 1.80433720943563, -0.09984237816161112, -0.00010853923413378652, 2.841749983417685e-05, 0.00032562735896135564, -9.475243132328615e-06];
+  const OCY = [92283932.61304036, -568.0041102606862, -10187.60022996092, 0.9048113924572903, -0.1996731928639548, -0.8994800625594834, 9.45047395362053e-06, 0.00032563934556151253, -2.8306403486055842e-05, -0.0001083135138628677];
+  function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
+  function ortUpdate() {
+    const on = $('sem').style.display === 'block' && $('smOrt').checked;
+    if (ORT.mesh) ORT.mesh.visible = on; if (!on) return;
+    const cx = controls.target.x, cy = -controls.target.z;
+    if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50) return;
+    ORT.c = [cx, cy]; const gen = ++ORT.gen, R = 110, S = 2, n = R * 2 / S + 1;
+    const cs = [[-R, -R], [R, -R], [-R, R], [R, R]].map(([a, b]) => merc(cx + a, cy + b));
+    const tx0 = Math.floor(Math.min(...cs.map(c => c[0])) / 256), tx1 = Math.floor(Math.max(...cs.map(c => c[0])) / 256);
+    const ty0 = Math.floor(Math.min(...cs.map(c => c[1])) / 256), ty1 = Math.floor(Math.max(...cs.map(c => c[1])) / 256);
+    const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256, [cv, x] = cvs(W, H); x.fillStyle = '#777'; x.fillRect(0, 0, W, H);
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = maxA;
+    const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const k = i * n + j, X = cx - R + j * S, Y = cy - R + i * S, h = heightAt(X, -Y), [px, py] = merc(X, Y);
+      pos[3 * k] = X; pos[3 * k + 1] = (h === h ? h : controls.target.y) + 0.3; pos[3 * k + 2] = -Y;
+      uv[2 * k] = (px - tx0 * 256) / W; uv[2 * k + 1] = 1 - (py - ty0 * 256) / H;
+      if (i < n - 1 && j < n - 1) idx.push(k, k + 1, k + n, k + 1, k + n + 1, k + n);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+    if (ORT.mesh) { scene.remove(ORT.mesh); ORT.mesh.geometry.dispose(); ORT.mesh.material.map.dispose(); ORT.mesh.material.dispose(); }
+    ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
+    scene.add(ORT.mesh);
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+      const im = new Image(); im.crossOrigin = 'anonymous';
+      im.onload = () => { if (gen !== ORT.gen) return; x.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); tex.needsUpdate = true; };
+      im.src = OURL + OZ + '/' + ty + '/' + tx;
+    }
+  }
   async function smInit() {
     if (!/semafor/i.test(location.search)) return;
     let saved = null; try { saved = JSON.parse(localStorage.getItem('semafory') || 'null'); } catch (e) { }
@@ -1080,6 +1113,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const hit = rc.intersectObjects(SM.g.children, true)[0];
       if (hit) { let o = hit.object; while (o && o.userData.i === undefined) o = o.parent; if (o) { SM.sel = o.userData.i; smRender(); } }
     });
+    setInterval(ortUpdate, 700); $('smOrt').onchange = ortUpdate;
     setInterval(() => { SM.g.children.forEach(g => { const s = SM.list[g.userData.i]; if (!s) return; const h = heightAt(s.x, -s.y); if (h === h) g.position.y = h + 0.12; }); const s = SM.list[SM.sel]; if (s) { const h = heightAt(s.x, -s.y); if (h === h) SM.arrow.position.y = h + 0.4; } }, 2000);   // dorovnanie výšky po načítaní detailného terénu
     smRender();
   }
