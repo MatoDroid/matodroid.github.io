@@ -977,7 +977,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const cols = n === 3 ? ['#e8231f', '#f6b400', '#18c04c'] : ['#e8231f', '#18c04c'];
     const all = !s.s || s.s.length === 0 || s.s.length === 3;
     cols.forEach((c, i) => {
-      const cy = 8 + 64 * i + 32, lit = s.on === undefined ? true : s.on === i;
+      const cy = 8 + 64 * i + 32, lit = s.on === undefined ? true : !!((s.on >> i) & 1);     // on = bitová maska svietiacich svetiel (1 červená, 2 oranžová/zelená, 4 zelená)
       x.fillStyle = '#050505'; x.beginPath(); x.arc(W / 2, cy, 26, 0, 7); x.fill();
       x.fillStyle = c; x.globalAlpha = lit ? 1 : 0.18;
       if (s.t === 'auto' && all) { x.beginPath(); x.arc(W / 2, cy, 23, 0, 7); x.fill(); }
@@ -1016,7 +1016,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, f.h, 0.22), SMBOX); head.add(box);
     const face = new THREE.Mesh(DZPLANE, f.m); face.scale.set(0.3, f.h - 0.04, 1); face.position.z = 0.111; head.add(face); g.add(head);
     g.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a));
-    g.userData.face = face; g.userData.i = i;
+    g.userData.face = face; g.userData.i = i; g.userData.on = -1;
     return g;
   }
   function smArrow() {        // ukazovateľ smeru svetla pre vybraný semafor
@@ -1031,6 +1031,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function smRender() {
     while (SM.g.children.length) { const c = SM.g.children[0]; c.traverse(o => { if (o.isMesh && o.geometry !== DZPOLE && o.geometry !== DZPLANE) o.geometry.dispose(); }); SM.g.remove(c); }
     SM.list.forEach((s, i) => { const h = heightAt(s.x, -s.y); const g = smBuild(s, i); g.position.set(s.x, (h === h ? h : 0) + 0.12, -s.y); SM.g.add(g); });
+    SM.plan = smPlan(SM.list); smTick(true);
     const s = SM.list[SM.sel];
     SM.arrow.visible = !!s && $('sem').style.display === 'block';
     if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
@@ -1089,11 +1090,63 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       im.src = OURL + OZ + '/' + ty + '/' + tx;
     }
   }
+  // ---- riadenie: fázy podľa geometrie (osi príjazdov), štandardné medzičasy; čas = hodiny prehliadača (aj zrýchlené)
+  const SMT = { ra: 2, am: 3, ar: 1, gMain: 32, gSide: 22, gLeft: 10, pedClr: 6, night: [23, 5] };
+  function smPlan(list) {
+    const J = {};
+    list.forEach((s, i) => { (J[s.k || '?'] = J[s.k || '?'] || []).push(i); });
+    const plan = {};
+    for (const k in J) {
+      const ids = J[k], veh = ids.filter(i => list[i].t === 'auto'), ped = ids.filter(i => list[i].t !== 'auto');
+      const trav = i => Math.atan2(-Math.sin(list[i].a), -Math.cos(list[i].a));          // smer jazdy k návestidlu
+      const axes = [];                                                                       // osi (smer mod 180°)
+      veh.forEach(i => { const th = ((trav(i) % Math.PI) + Math.PI) % Math.PI; let ax = axes.find(a => { const d = Math.abs(th - a.th); return Math.min(d, Math.PI - d) < 0.55; }); if (!ax) axes.push(ax = { th, n: [], left: [] }); const sd = list[i].s || []; (sd.length === 1 && sd[0] === 'L' ? ax.left : ax.n).push(i); });
+      axes.sort((a, b) => (b.n.length + b.left.length) - (a.n.length + a.left.length));
+      const phases = [];
+      axes.forEach((ax, q) => { if (ax.n.length) phases.push({ g: q === 0 ? SMT.gMain : SMT.gSide, veh: ax.n, ped: [], th: ax.th }); if (ax.left.length) phases.push({ g: SMT.gLeft, veh: ax.left, ped: [], th: null }); });
+      if (!phases.length && ped.length) phases.push({ g: SMT.gSide, veh: [], ped: [], th: null });
+      ped.forEach(i => {                                                                     // chodci: súbežne s osou rovnobežnou so smerom chôdze
+        const w = ((trav(i) % Math.PI) + Math.PI) % Math.PI; let best = null, bc = 0.6;
+        phases.forEach(p => { if (p.th === null) return; const c = Math.abs(Math.cos(w - p.th)); if (c > bc) { bc = c; best = p; } });
+        (best || phases[phases.length - 1]).ped.push(i);
+      });
+      let t = 0; phases.forEach(p => { p.t0 = t + SMT.ra; p.t1 = p.t0 + p.g; t = p.t1 + SMT.am + SMT.ar; });
+      let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
+      plan[k] = { phases, cyc: t, off: h % Math.max(1, t) };
+    }
+    return plan;
+  }
+  function smState(now, k) {                      // vráti mapu index -> bitová maska
+    const P = SM.plan && SM.plan[k], out = {}; if (!P || !P.cyc) return out;
+    const c = busClock(), hr = c.getHours(), sec = c.getHours() * 3600 + c.getMinutes() * 60 + c.getSeconds() + c.getMilliseconds() / 1000;
+    const night = hr >= SMT.night[0] || hr < SMT.night[1];
+    P.phases.forEach(p => {
+      p.veh.forEach(i => { if (night) { out[i] = (Math.floor(sec) % 2) ? 2 : 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
+        out[i] = tt >= p.t0 - SMT.ra && tt < p.t0 ? 3 : tt >= p.t0 && tt < p.t1 ? 4 : tt >= p.t1 && tt < p.t1 + SMT.am ? 2 : 1; });
+      p.ped.forEach(i => { if (night) { out[i] = 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
+        out[i] = tt >= p.t0 && tt < Math.max(p.t0 + 5, p.t1 - SMT.pedClr) ? 2 : 1; });
+    });
+    return out;
+  }
+  function smTick(force) {
+    if (!SM.plan) return; SM.g.visible = SM.ed || showObj || walk;
+    const st = {}; for (const k in SM.plan) Object.assign(st, smState(0, k));
+    SM.g.children.forEach(g => { const i = g.userData.i, s = SM.list[i]; if (!s) return; const on = st[i] === undefined ? 1 : st[i];
+      if (!force && g.userData.on === on) return; g.userData.on = on; g.userData.face.material = smTex(Object.assign({}, s, { on })).m; });
+    if (SM.ed && $('sem').style.display === 'block') {
+      const P = SM.plan, lines = [], c = busClock(), sec = c.getHours() * 3600 + c.getMinutes() * 60 + c.getSeconds();
+      for (const k in P) { const Q = P[k]; if (!Q.cyc) continue; const tt = ((sec + Q.off) % Q.cyc + Q.cyc) % Q.cyc; let f = Q.phases.findIndex(p => tt < p.t1 + SMT.am + SMT.ar);
+        lines.push(`${k}: ${Q.phases.length} fázy, cyklus ${Math.round(Q.cyc)} s (teraz fáza ${f + 1})`); }
+      $('smPlan').textContent = lines.join(' · ') || '–';
+    }
+  }
   async function smInit() {
-    if (!/semafor/i.test(location.search)) return;
-    let saved = null; try { saved = JSON.parse(localStorage.getItem('semafory') || 'null'); } catch (e) { }
+    const ed = /semafor/i.test(location.search); SM.ed = ed;
+    let saved = null; if (ed) try { saved = JSON.parse(localStorage.getItem('semafory') || 'null'); } catch (e) { }
     if (!saved) { try { const r = await fetch('semafory.json?v=' + Date.now()); if (r.ok) saved = await r.json(); } catch (e) { } }
     SM.list = saved || []; SM.sel = SM.list.length ? 0 : -1;
+    setInterval(() => smTick(false), 200);
+    if (!ed) { smRender(); return; }
     $('btnSem').style.display = 'block';
     $('btnSem').onclick = () => { const e = $('sem'); e.style.display = e.style.display === 'block' ? 'none' : 'block'; if (e.style.display !== 'block') SM.mode = ''; smRender(); };
     $('smAdd').onclick = () => { SM.mode = SM.mode === 'add' ? '' : 'add'; smRender(); };
