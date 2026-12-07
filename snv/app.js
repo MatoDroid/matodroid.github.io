@@ -995,9 +995,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   const SMPOLE = new THREE.MeshLambertMaterial({ color: 0x5b6066 }), SMBOX = new THREE.MeshLambertMaterial({ color: 0x1b1d1f });
   function smBuild(s, i) {
-    const g = new THREE.Group(), f = smTex(s), L = s.t === 'auto' ? (s.arm === true ? 4 : +s.arm || 0) : 0, arm = L > 0.2, top = arm ? 6.2 : (s.t === 'auto' ? 2.6 : 2.2) + f.h;
+    const g = new THREE.Group(), f = smTex(s), L = s.t === 'auto' ? (s.arm === true ? 4 : +s.arm || 0) : 0, arm = L > 0.2;
+    const base = s.v !== undefined && s.v !== '' && isFinite(+s.v) ? +s.v : (arm ? 6.0 - f.h : (s.t === 'auto' ? 2.6 : 2.2)), top = base + f.h + (arm ? 0.2 : 0);   // base = spodok svetla nad zemou
     const pole = new THREE.Mesh(DZPOLE, SMPOLE); pole.scale.set(2.5, top, 2.5); g.add(pole);
-    const head = new THREE.Group(); head.position.set((arm ? -L : 0) + (+s.b || 0), arm ? top - 0.2 - f.h / 2 : top - f.h / 2, 0.12);
+    const head = new THREE.Group(); head.position.set((arm ? -L : 0) + (+s.b || 0), base + f.h / 2, 0.12);
     if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(L + 0.2, 0.12, 0.12), SMPOLE); a.position.set(-L / 2 + 0.05, top - 0.06, 0.12); g.add(a); }
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, f.h, 0.22), SMBOX); head.add(box);
     const face = new THREE.Mesh(DZPLANE, f.m); face.scale.set(0.3, f.h - 0.04, 1); face.position.z = 0.111; head.add(face); g.add(head);
@@ -1026,7 +1027,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
@@ -1090,6 +1091,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); }));
     $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' ? Math.max(0, +$('smArm').value || 0) : 0; });
     $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
+    $('smV').onchange = () => smChange(s => { const v = $('smV').value.trim().replace(',', '.'); if (v === '' || !isFinite(+v)) delete s.v; else s.v = Math.max(0, Math.round(+v * 100) / 100); });
     $('smB').onchange = () => smChange(s => { s.b = Math.round((+$('smB').value || 0) * 100) / 100; if (!s.b) delete s.b; });
     $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
     document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smChange(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
