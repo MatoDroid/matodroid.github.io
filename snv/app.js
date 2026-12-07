@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261207d';
+  const GLB_VER = '20261207e';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -723,6 +723,125 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   $('lBus').addEventListener('change', e => { BUS.on = e.target.checked; });
   $('busSpeed').addEventListener('change', e => { const c = busClock().getTime(); BUS.t0 = c; BUS.p0 = performance.now(); BUS.speed = +e.target.value; });
+  // ---- zvislé dopravné značky (pasport dopravného značenia mesta SNV -> znacky.json z praca/20_znacky.py)
+  const DZ = { data: null, on: true, posts: [], last: 0, mat: {} };
+  fetch('znacky.json?v=' + GLB_VER).then(r => r.json()).then(a => { DZ.data = a; }).catch(() => {});
+  const RED = '#c8102e', BLU = '#0b4ea2', YEL = '#ffcc00';
+  function dzKind(c) {
+    if (c === '20100') return 'give'; if (c === '20200') return 'stop';
+    if (c === '30200' || c === '30300') return 'main';
+    if (/^1\d{4}$/.test(c) || c === 'P7') return 'warn';
+    if (c === '26800' || c === '26900') return 'zone';
+    if (/^(23|20[34]|233)/.test(c) || c === '20300') return 'ring';
+    if (/^2[12]\d{3}$/.test(c) || c === 'C25') return 'blueC';
+    if (/^5\d{4}$/.test(c) || c === 'E1') return 'plate';
+    return 'blueS';
+  }
+  const DZSIZE = { give: [0.9, 0.8], stop: [0.7, 0.7], main: [0.7, 0.7], warn: [0.9, 0.8], zone: [0.6, 0.8], ring: [0.7, 0.7], blueC: [0.7, 0.7], blueS: [0.7, 0.7], plate: [0.6, 0.3] };
+  function arrowPath(x, w, pts) { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a * w, b * w) : x.moveTo(a * w, b * w)); x.closePath(); x.fill(); }
+  function dzSymbol(x, c, S, col) {        // biely/čierny piktogram v strede značky veľkosti S
+    x.fillStyle = col; x.strokeStyle = col; x.lineCap = 'round'; x.lineJoin = 'round';
+    const arrow = (ang) => { x.save(); x.translate(S / 2, S / 2); x.rotate(ang); x.lineWidth = S * 0.09; x.beginPath(); x.moveTo(0, S * 0.28); x.lineTo(0, -S * 0.12); x.stroke(); x.beginPath(); x.moveTo(-S * 0.16, -S * 0.08); x.lineTo(0, -S * 0.3); x.lineTo(S * 0.16, -S * 0.08); x.fill(); x.restore(); };
+    const txt = (t, sz) => { x.font = `bold ${S * sz}px Arial`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, S / 2, S / 2 + S * 0.02); };
+    const bike = () => { x.lineWidth = S * 0.04; [[0.3, 0.62], [0.7, 0.62]].forEach(([a, b]) => { x.beginPath(); x.arc(a * S, b * S, S * 0.13, 0, 7); x.stroke(); }); x.beginPath(); x.moveTo(0.3 * S, 0.62 * S); x.lineTo(0.45 * S, 0.4 * S); x.lineTo(0.62 * S, 0.4 * S); x.lineTo(0.7 * S, 0.62 * S); x.moveTo(0.45 * S, 0.4 * S); x.lineTo(0.52 * S, 0.62 * S); x.lineTo(0.62 * S, 0.4 * S); x.stroke(); };
+    const walker = (cx, sc) => { x.lineWidth = S * 0.06 * sc; x.beginPath(); x.arc(cx * S, S * (0.5 - 0.26 * sc), S * 0.06 * sc, 0, 7); x.fill(); x.beginPath(); x.moveTo(cx * S, S * (0.5 - 0.17 * sc)); x.lineTo(cx * S, S * (0.5 + 0.05 * sc)); x.lineTo(S * (cx - 0.08 * sc), S * (0.5 + 0.28 * sc)); x.moveTo(cx * S, S * (0.5 + 0.05 * sc)); x.lineTo(S * (cx + 0.1 * sc), S * (0.5 + 0.28 * sc)); x.moveTo(S * (cx - 0.1 * sc), S * (0.5 - 0.02 * sc)); x.lineTo(cx * S, S * (0.5 - 0.14 * sc)); x.lineTo(S * (cx + 0.1 * sc), S * (0.5 - 0.04 * sc)); x.stroke(); };
+    switch (c) {
+      case '21120': arrow(Math.PI / 2); break; case '21110': arrow(-Math.PI / 2); break;
+      case '21030': arrow(0); break; case '21031': arrow(0); arrow(-Math.PI / 2); break; case '21032': arrow(0); arrow(Math.PI / 2); break;
+      case '21300': for (let k = 0; k < 3; k++) { x.save(); x.translate(S / 2, S / 2); x.rotate(k * 2.094); x.lineWidth = S * 0.07; x.beginPath(); x.arc(0, 0, S * 0.24, -0.3, 1.2); x.stroke(); x.restore(); } break;
+      case '22100': case '32600': bike(); break;
+      case '22000': case '23380': walker(0.5, 1); break;
+      case '22550': walker(0.5, 1); x.strokeStyle = RED; x.lineWidth = S * 0.07; x.beginPath(); x.moveTo(S * 0.22, S * 0.78); x.lineTo(S * 0.78, S * 0.22); x.stroke(); break;
+      case '22200': case '22300': walker(0.5, 0.55); x.save(); x.translate(0, S * 0.25); x.scale(1, 0.5); bike(); x.restore(); break;
+      case '32130': arrow(0); break;
+      case '32800': x.fillRect(S * 0.42, S * 0.35, S * 0.16, S * 0.45); x.fillStyle = RED; x.fillRect(S * 0.25, S * 0.2, S * 0.5, S * 0.15); break;
+      case '27200': case '53200': case '53300': txt('P', 0.7); break;
+      case '27350': txt('P', 0.55); break;
+      case '33150': txt('BUS', 0.3); break;
+      case '31500': case '31600': x.fillRect(S * 0.2, S * 0.45, S * 0.25, S * 0.25); x.beginPath(); x.moveTo(S * 0.15, S * 0.47); x.lineTo(S * 0.325, S * 0.3); x.lineTo(S * 0.5, S * 0.47); x.fill(); walker(0.7, 0.6); if (c === '31600') { x.strokeStyle = RED; x.lineWidth = S * 0.06; x.beginPath(); x.moveTo(S * 0.12, S * 0.88); x.lineTo(S * 0.88, S * 0.12); x.stroke(); } break;
+      case 'IP8': x.beginPath(); x.ellipse(S / 2, S * 0.68, S * 0.3, S * 0.14, 0, Math.PI, 0); x.fill(); break;
+      case '13500': [RED, YEL, '#1a9a3a'].forEach((cc, k) => { x.fillStyle = cc; x.beginPath(); x.arc(S / 2, S * (0.4 + k * 0.14), S * 0.055, 0, 7); x.fill(); }); break;
+      case '14100': walker(0.42, 0.75); walker(0.6, 0.6); break;
+      case '15100': case '15300': case '15212': txt('✕', 0.4); break;
+      default: txt(dzKind(c) === 'warn' ? '!' : c.replace(/^(\d{3})(\d{2})$/, (m, a, b) => b === '00' ? a : a + '-' + b), dzKind(c) === 'warn' ? 0.42 : 0.2);
+    }
+  }
+  function dzMaterial(c) {
+    if (DZ.mat[c]) return DZ.mat[c];
+    const k = dzKind(c), [w, h] = DZSIZE[k], W = 256, H = Math.round(256 * h / w), [cv, x] = cvs(W, H);
+    const S = Math.min(W, H);
+    const poly = (p) => { x.beginPath(); p.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); };
+    if (k === 'give' || k === 'warn') {
+      const down = k === 'give', t = (y) => down ? y : H - y;
+      poly([[4, t(6)], [W - 4, t(6)], [W / 2, t(H - 6)]]); x.fillStyle = RED; x.fill();
+      poly([[44, t(30)], [W - 44, t(30)], [W / 2, t(H - 50)]]); x.fillStyle = '#fff'; x.fill();
+      if (!down) { x.save(); x.translate(W * 0.15, H * 0.22); x.scale(0.7, 0.7); dzSymbol(x, c, S, '#111'); x.restore(); }
+    } else if (k === 'stop') {
+      const o = []; for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; o.push([W / 2 + Math.cos(a) * 124, H / 2 + Math.sin(a) * 124]); }
+      poly(o); x.fillStyle = '#fff'; x.fill(); x.save(); x.translate(W / 2, H / 2); x.scale(0.9, 0.9); x.translate(-W / 2, -H / 2); poly(o); x.fillStyle = RED; x.fill(); x.restore();
+      x.fillStyle = '#fff'; x.font = 'bold 76px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('STOP', W / 2, H / 2 + 4);
+    } else if (k === 'main') {
+      poly([[W / 2, 2], [W - 2, H / 2], [W / 2, H - 2], [2, H / 2]]); x.fillStyle = '#fff'; x.fill();
+      poly([[W / 2, 40], [W - 40, H / 2], [W / 2, H - 40], [40, H / 2]]); x.fillStyle = YEL; x.fill();
+      if (c === '30300') { x.strokeStyle = '#222'; x.lineWidth = 14; x.beginPath(); x.moveTo(60, H - 60); x.lineTo(W - 60, 60); x.stroke(); }
+    } else if (k === 'ring' || k === 'blueC') {
+      x.beginPath(); x.arc(W / 2, H / 2, 124, 0, 7);
+      if (c === '23000') { x.fillStyle = RED; x.fill(); x.fillStyle = '#fff'; x.fillRect(40, H / 2 - 22, W - 80, 44); }
+      else if (k === 'ring') { x.fillStyle = RED; x.fill(); x.beginPath(); x.arc(W / 2, H / 2, 96, 0, 7); x.fillStyle = '#fff'; x.fill(); if (c !== '23100') dzSymbol(x, c, S, '#111'); if (c === '22550') { x.strokeStyle = RED; x.lineWidth = 16; x.beginPath(); x.moveTo(60, H - 60); x.lineTo(W - 60, 60); x.stroke(); } }
+      else { x.fillStyle = '#fff'; x.fill(); x.beginPath(); x.arc(W / 2, H / 2, 116, 0, 7); x.fillStyle = BLU; x.fill(); dzSymbol(x, c, S, '#fff'); }
+    } else if (k === 'zone') {
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.strokeStyle = c === '26900' ? '#777' : '#222'; x.lineWidth = 8; x.strokeRect(6, 6, W - 12, H - 12);
+      x.beginPath(); x.arc(W / 2, H * 0.4, 84, 0, 7); x.fillStyle = c === '26900' ? '#999' : RED; x.fill(); x.beginPath(); x.arc(W / 2, H * 0.4, 64, 0, 7); x.fillStyle = '#fff'; x.fill();
+      x.fillStyle = c === '26900' ? '#777' : '#111'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = 'bold 70px Arial'; x.fillText('30', W / 2, H * 0.41); x.font = 'bold 50px Arial'; x.fillText('ZÓNA', W / 2, H * 0.83);
+      if (c === '26900') { x.strokeStyle = '#555'; x.lineWidth = 8; x.beginPath(); x.moveTo(20, H - 20); x.lineTo(W - 20, 20); x.stroke(); }
+    } else if (k === 'plate') {
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.strokeStyle = '#111'; x.lineWidth = 8; x.strokeRect(6, 6, W - 12, H - 12);
+      x.fillStyle = '#111';
+      if (c === '51000') { x.lineWidth = 16; x.beginPath(); x.moveTo(W / 2, H - 14); x.lineTo(W / 2, H / 2); x.lineTo(W * 0.78, 18); x.stroke(); x.lineWidth = 6; x.beginPath(); x.moveTo(W * 0.2, H / 2); x.lineTo(W / 2, H / 2); x.stroke(); }
+      else if (c === '50300' || c === '50400') { x.lineWidth = 10; x.beginPath(); x.moveTo(W * 0.2, H / 2); x.lineTo(W * 0.8, H / 2); x.stroke(); arrowPath(x, 1, [[W * 0.85, H / 2], [W * 0.72, H * 0.25], [W * 0.72, H * 0.75]]); }
+      else if (c === '50683') { x.fillStyle = BLU; x.fillRect(W / 2 - 40, 22, 80, H - 44); }
+      else if (c === '53300') { x.font = 'bold 60px Arial'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('€', W / 2, H / 2 + 3); }
+      else for (let k2 = 0; k2 < 2; k2++) x.fillRect(W * 0.18, H * (0.34 + k2 * 0.24), W * (k2 ? 0.45 : 0.64), H * 0.1);
+    } else {          // modrá štvorcová (informatívna)
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = BLU; x.fillRect(10, 10, W - 20, H - 20);
+      if (c === '32500') { poly([[W / 2, 34], [W - 34, H - 40], [34, H - 40]]); x.fillStyle = '#fff'; x.fill(); x.fillStyle = '#111'; for (let k2 = 0; k2 < 4; k2++) x.fillRect(64 + k2 * 34, H - 74, 18, 26); x.save(); x.translate(W * 0.18, H * 0.06); x.scale(0.64, 0.64); dzSymbol(x, '22000', S, '#111'); x.restore(); }
+      else if (c === '32130') { x.fillStyle = '#fff'; x.fillRect(W / 2 - 18, 70, 36, 150); arrowPath(x, 1, [[W / 2, 30], [W / 2 - 56, 90], [W / 2 + 56, 90]]); }
+      else dzSymbol(x, c, S, '#fff');
+    }
+    const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+    return DZ.mat[c] = {
+      w, h,
+      front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.FrontSide }),
+      back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094, side: THREE.FrontSide }),
+    };
+  }
+  const DZPOLE = new THREE.CylinderGeometry(0.03, 0.03, 1, 6); DZPOLE.translate(0, 0.5, 0);
+  const DZPOLEMAT = new THREE.MeshLambertMaterial({ color: 0x9a9da1 });
+  const DZPLANE = new THREE.PlaneGeometry(1, 1);
+  function makePost(p) {
+    const g = new THREE.Group(); let y = 2.0;
+    const items = p.k.map(dzMaterial);
+    for (let i = items.length - 1; i >= 0; i--) {             // zdola nahor (p.k je zhora nadol)
+      const m = items[i], f = new THREE.Mesh(DZPLANE, m.front), b = new THREE.Mesh(DZPLANE, m.back);
+      f.scale.set(m.w, m.h, 1); b.scale.set(m.w, m.h, 1);
+      f.position.set(0, y + m.h / 2, 0.045); b.position.set(0, y + m.h / 2, 0.04); b.rotation.y = Math.PI;
+      g.add(f, b); y += m.h + 0.06;
+    }
+    const pole = new THREE.Mesh(DZPOLE, DZPOLEMAT); pole.scale.y = y - 0.02; g.add(pole);
+    g.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
+    return g;
+  }
+  function updateSigns(now) {
+    if (!DZ.data || now - DZ.last < 500) return; DZ.last = now;
+    const on = DZ.on && (showObj || walk), cx = camera.position.x, cz = camera.position.z, lim = 600 * detail;
+    DZ.data.forEach((p, i) => {
+      const x = p.x, z = -p.y, near = on && Math.hypot(x - cx, z - cz) < lim;
+      let g = DZ.posts[i];
+      if (near && !g) { const h = heightAt(x, z); if (!Number.isFinite(h)) return; g = DZ.posts[i] = makePost(p); g.position.set(x, h - 0.05, z); scene.add(g); }
+      if (g) g.visible = near;
+    });
+  }
+  $('lDz').addEventListener('change', e => { DZ.on = e.target.checked; DZ.last = 0; });
   let last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -733,7 +852,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
-    update(now); updateBuses(); renderer.render(scene, camera);
+    update(now); updateBuses(); updateSigns(now); renderer.render(scene, camera);
   }
   (async function init() {
     try {
@@ -742,7 +861,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
       // štart: centrum mesta (dlaždica 3_6)
-      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS };
+      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial };
       $('loader').style.display = 'none'; requestAnimationFrame(loop);
     } catch (e) { $('lmsg').textContent = 'Chyba: ' + e.message; console.error(e); }
   })();
