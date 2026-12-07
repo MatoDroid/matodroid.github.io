@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261207a';
+  const GLB_VER = '20261207b';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -508,6 +508,83 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('stat').textContent = `dlaždice: ${nT}/${tiles.size} (detail 1 m: ${nL0}) · budovy: ${nO} · stromy: ${nTr}\nkamera: ${(camera.position.x).toFixed(0)}, ${(camera.position.y).toFixed(0)}, ${(camera.position.z).toFixed(0)}`;
     const dot = $('dot'), r = ov.getBoundingClientRect(); dot.style.left = ((camera.position.x + HX) / 6 / ov.naturalWidth * 100) + '%'; dot.style.top = ((camera.position.z + HY) / 6 / ov.naturalHeight * 100) + '%';
   }
+  // ------------------------------------------------------------- autobusy MHD podľa cestovného poriadku (mhd.json z PDF eurobus + trasy OSM)
+  const BUS = { data: null, on: true, act: new Map(), free: {}, routes: {}, speed: 1, t0: Date.now(), p0: performance.now() };
+  const LCOL = { 1: 0xd62828, 2: 0x1f6fd1, 3: 0x2a9d3a, 4: 0xe08a00, 5: 0x7b3fb0, 7: 0x0097a7, 8: 0xc2185b, 9: 0x5d4037, 10: 0x455a64, 11: 0x9e9d24, 12: 0x3949ab, 14: 0xf4511e, 15: 0x00897b };
+  fetch('mhd.json?v=' + GLB_VER).then(r => r.ok ? r.json() : null).then(d => {
+    if (!d) return; BUS.data = d;
+    for (const id in d.routes) {   // trasa: body (x, z) + kumulatívna dĺžka
+      const c = d.routes[id], n = c.length / 2, P = new Float32Array(n * 2), S = new Float32Array(n);
+      for (let i = 0; i < n; i++) { P[2 * i] = c[2 * i]; P[2 * i + 1] = -c[2 * i + 1]; if (i) S[i] = S[i - 1] + Math.hypot(P[2 * i] - P[2 * i - 2], P[2 * i + 1] - P[2 * i - 1]); }
+      BUS.routes[id] = { P, S };
+    }
+  }).catch(() => { });
+  function busClock() { return new Date(BUS.t0 + (performance.now() - BUS.p0) * BUS.speed); }
+  function makeBus(line) {
+    const g = new THREE.Group(), col = LCOL[line] || 0x1f6fd1;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(12, 2.6, 2.5), new THREE.MeshLambertMaterial({ color: 0xf2f2ee })); body.position.y = 1.75; g.add(body);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(12.04, 0.55, 2.54), new THREE.MeshLambertMaterial({ color: col })); stripe.position.y = 0.85; g.add(stripe);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(11.6, 1.05, 2.53), new THREE.MeshLambertMaterial({ color: 0x223038 })); win.position.y = 2.2; g.add(win);
+    const front = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.5, 2.3), new THREE.MeshLambertMaterial({ color: 0x223038 })); front.position.set(6.0, 2.05, 0); g.add(front);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(9, 0.3, 2.0), new THREE.MeshLambertMaterial({ color: 0xdadad4 })); roof.position.y = 3.2; g.add(roof);
+    const wg = new THREE.CylinderGeometry(0.5, 0.5, 2.56, 12), wm = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
+    for (const x of [-3.6, 3.9]) { const w = new THREE.Mesh(wg, wm); w.rotation.x = Math.PI / 2; w.position.set(x, 0.5, 0); g.add(w); }
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const cx = cv.getContext('2d');
+    cx.fillStyle = '#' + col.toString(16).padStart(6, '0'); cx.fillRect(0, 0, 128, 64); cx.fillStyle = '#fff'; cx.font = 'bold 48px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(line, 64, 34);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: true })); sp.scale.set(4, 2, 1); sp.position.y = 5.2; g.add(sp);
+    g.userData.line = line; return g;
+  }
+  function routeAt(r, s) {   // bod a smer na trase vo vzdialenosti s
+    const S = r.S, P = r.P; let lo = 0, hi = S.length - 1; s = Math.max(0, Math.min(S[hi], s));
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] <= s) lo = m; else hi = m; }
+    const f = (s - S[lo]) / Math.max(1e-6, S[hi] - S[lo]);
+    return [P[2 * lo] + (P[2 * hi] - P[2 * lo]) * f, P[2 * lo + 1] + (P[2 * hi + 1] - P[2 * lo + 1]) * f];
+  }
+  function tripPos(tr, m) {   // vzdialenosť po trase v čase m (min); státie na zastávke ~20 s
+    const T = tr.t, S = tr.s; if (m < T[0] - 0.33 || m > T[T.length - 1]) return null;
+    if (m <= T[0]) return S[0];
+    for (let i = 0; i < T.length - 1; i++) {
+      if (m < T[i + 1]) {
+        const dep = T[i], arr = T[i + 1] - Math.min(0.33, (T[i + 1] - T[i]) * 0.3);
+        if (m >= arr) return S[i + 1];
+        const f = (m - dep) / Math.max(1e-3, arr - dep), e = f * f * (3 - 2 * f);
+        return S[i] + (S[i + 1] - S[i]) * (0.15 * f + 0.85 * e);
+      }
+    }
+    return S[S.length - 1];
+  }
+  let busN = 0;
+  function updateBuses() {
+    const d = BUS.data; let used = 0; const seen = new Set();
+    if (d && BUS.on && (showObj || walk)) {
+      const now = busClock(), dow = now.getDay(), code = dow === 0 ? 'N' : dow === 6 ? 'S' : 'P';
+      const m = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
+      const cx = camera.position.x, cz = camera.position.z, lim = 1800 * detail;
+      for (let k = 0; k < d.trips.length; k++) {
+        const tr = d.trips[k];
+        if (tr.d && !tr.d.includes(code)) continue;
+        let s = tripPos(tr, m); if (s === null) { s = tripPos(tr, m + 1440); if (s === null) continue; }
+        const r = BUS.routes[tr.r]; if (!r) continue;
+        const a = routeAt(r, s - 5), b = routeAt(r, s + 5), p = routeAt(r, s);
+        let dx = b[0] - a[0], dz = b[1] - a[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+        const x = p[0] - dz * 1.8, z = p[1] + dx * 1.8;   // jazda vpravo od osi cesty
+        if (Math.hypot(x - cx, z - cz) > lim) continue;
+        let g = BUS.act.get(k);
+        if (!g) { const fl = BUS.free[tr.l]; g = fl && fl.length ? fl.pop() : makeBus(tr.l); BUS.act.set(k, g); scene.add(g); }
+        seen.add(k);
+        const h0 = heightAt(x - dx * 4, z - dz * 4), h1 = heightAt(x + dx * 4, z + dz * 4), hm = heightAt(x, z);
+        const y = Number.isFinite(hm) ? hm : (Number.isFinite(h0) ? h0 : 0);
+        g.position.set(x, y + 0.05, z); g.rotation.set(0, 0, 0); g.rotation.y = Math.atan2(-dz, dx);
+        if (Number.isFinite(h0) && Number.isFinite(h1)) g.rotation.z = Math.atan2(h1 - h0, 8);
+        g.visible = true; used++;
+      }
+    }
+    for (const [k, g] of BUS.act) if (!seen.has(k)) { scene.remove(g); BUS.act.delete(k); (BUS.free[g.userData.line] = BUS.free[g.userData.line] || []).push(g); }
+    busN = used;
+    if (d && performance.now() - (BUS.lastTxt || 0) > 1000) { BUS.lastTxt = performance.now(); const c = busClock(); $('busInfo').textContent = `${String(c.getHours()).padStart(2, '0')}:${String(c.getMinutes()).padStart(2, '0')} · v okolí ${used === 1 ? 'jazdí 1 autobus' : used >= 2 && used <= 4 ? `jazdia ${used} autobusy` : `jazdí ${used} autobusov`}`; }
+  }
+  $('lBus').addEventListener('change', e => { BUS.on = e.target.checked; });
+  $('busSpeed').addEventListener('change', e => { const c = busClock().getTime(); BUS.t0 = c; BUS.p0 = performance.now(); BUS.speed = +e.target.value; });
   let last = performance.now();
   function loop(now) {
     requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -518,7 +595,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
-    update(now); renderer.render(scene, camera);
+    update(now); updateBuses(); renderer.render(scene, camera);
   }
   (async function init() {
     try {
@@ -527,7 +604,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
       // štart: centrum mesta (dlaždica 3_6)
-      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt };
+      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS };
       $('loader').style.display = 'none'; requestAnimationFrame(loop);
     } catch (e) { $('lmsg').textContent = 'Chyba: ' + e.message; console.error(e); }
   })();
