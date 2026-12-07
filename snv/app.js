@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261206a';
+  const GLB_VER = '20261207a';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -99,6 +99,7 @@
       const m = buildTerrain(t, k, hd, texture);
       scene.add(m);
       disposeMesh(t.mesh); t.mesh = m; t.lod = k;
+      if (t.roofU) t.roofU.ortho.value = texture;   // strechy z ortofota sledujú aktuálnu textúru terénu
       // uvoľni pamäť výšok vyšších detailov, ktoré už nepotrebujeme
       for (let q = 0; q < t.heights.length; q++) if (q !== k && q !== 3 && t.heights[q] && Math.abs(q - k) > 1) t.heights[q] = null;
     } catch (e) { console.warn('terén', t.name, e.message); }
@@ -112,7 +113,33 @@
   const SPR = { Okno: 'okno.png', Dvere: 'dvere.png' };
   const mtex = new Map();
   function mt(f, srgb) { if (!mtex.has(f)) { const t = TL.load('tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxA; if (srgb) t.encoding = THREE.sRGBEncoding; mtex.set(f, t); } return mtex.get(f); }
-  function styleMaterials(root) {
+  // strechy farbené z ortofota terénu: len dlaždice s mestským ortofotom (omask.json), v rámci dlaždice podľa masky pokrytia
+  let ORTHO_ROOF = new Set();
+  const NOMASK = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  function orthoRoof(m, t) {
+    if (!t.roofU) {
+      t.roofU = { ortho: { value: t.mesh ? t.mesh.material.map : NOMASK }, omask: { value: NOMASK }, oBox: { value: new THREE.Vector2(t.c0 - HX - 0.5, t.r0 - HY - 0.5) } };
+      TL.load(`tiles/${t.name}/omask.png?v=${GLB_VER}`, tx => { t.roofU.omask.value = tx; });
+    }
+    const u = t.roofU;
+    if (m.normalMap) m.normalScale.set(.35, .35);
+    m.onBeforeCompile = s => {
+      s.uniforms.ortho = u.ortho; s.uniforms.omask = u.omask; s.uniforms.oBox = u.oBox;
+      s.vertexShader = 'varying vec2 vOXZ;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      s.fragmentShader = 'varying vec2 vOXZ;\nuniform sampler2D ortho;\nuniform sampler2D omask;\nuniform vec2 oBox;\n' + s.fragmentShader
+        .replace('#include <color_fragment>', `#include <color_fragment>
+vec2 ouv = clamp((vOXZ - oBox) / 1001.0, 0.001, 0.999);
+vec2 ouvf = vec2(ouv.x, 1.0 - ouv.y);
+float om = texture2D(omask, ouvf).r;
+vec3 oc = sRGBToLinear(texture2D(ortho, ouvf)).rgb;
+float ol = dot(oc, vec3(0.2126, 0.7152, 0.0722)); oc = mix(vec3(ol), oc, 0.85);
+diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += oc * 0.35 * om;');
+    };
+    m.customProgramCacheKey = () => 'orthoRoof';
+    m.needsUpdate = true;
+  }
+  function styleMaterials(root, t) {
     root.traverse(o => {
       if (!o.isMesh) return; const ms = Array.isArray(o.material) ? o.material : [o.material];
       ms.forEach(m => {
@@ -123,6 +150,7 @@
         if (sk && !m.userData.s) { m.userData.s = 1; m.map = mt(SPR[sk], true); m.alphaTest = .5; m.color.setRGB(1, 1, 1); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.needsUpdate = true; }
         const k = Object.keys(DEFS).find(k => m.name.startsWith(k));
         if (k && !m.userData.s) { m.userData.s = 1; const [id, nrm, c] = DEFS[k]; m.map = mt(id + '_Color.jpg', true); if (nrm) { m.normalMap = mt(id + '_NormalGL.jpg', false); m.normalScale.set(.8, .8); } m.color.setRGB(c[0], c[1], c[2]); m.needsUpdate = true; }
+        if (k === 'Budova_Strecha' && t && ORTHO_ROOF.has(t.name) && !m.userData.o) { m.userData.o = 1; orthoRoof(m, t); }
       });
     });
   }
@@ -209,7 +237,7 @@
   async function setObjects(t, want) {
     if (t.objBusy) return; t.objBusy = true;
     try {
-      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s); s.visible = showObj; t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
+      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); s.visible = showObj; t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
       else if (!want && t.obj) { disposeTree(t.obj); t.obj = null; }
     } catch (e) { console.warn('objekty', t.name, e.message); t.obj = false; }
     t.objBusy = false;
@@ -494,7 +522,7 @@
   }
   (async function init() {
     try {
-      IDX = await (await fetch('index.json')).json(); HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
+      IDX = await (await fetch('index.json')).json(); try { ORTHO_ROOF = new Set(await (await fetch('omask.json?v=' + GLB_VER)).json()); } catch (e) { } HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
       IDX.tiles.forEach(i => tiles.set(i.name, Object.assign({}, i, { lod: -1, heights: [null, null, null, null], mesh: null, obj: null, tr: null, lm: null, st: null })));
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
