@@ -23,7 +23,7 @@
   let detail = 1, walk = false, yaw = 0, pitch = 0, keys = {}, drag = null;
   const EYE = 1.7;
   const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const GLB_VER = '20261207b';
+  const GLB_VER = '20261207c';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -520,19 +520,104 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     }
   }).catch(() => { });
   function busClock() { return new Date(BUS.t0 + (performance.now() - BUS.p0) * BUS.speed); }
+  // model SOR NB 12 (12 m, nízkopodlažný, 3 dvere) vo farbách eurobus CITY; textúry kreslené na plátne, zdieľané podľa linky
+  const BUSL = 12, BUSW = 2.55, BUSH = 2.95, BUSZ = 0.32, FAX = 2.75, RAX = 8.65;   // dĺžka, šírka, výška karosérie, svetlá výška, nápravy od čela
+  const BUSTEX = {};
+  function cvs(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+  function ledText(x, txt, cx, cy, w, h) {   // čierny displej s oranžovým textom
+    x.fillStyle = '#111'; x.fillRect(cx, cy, w, h);
+    x.fillStyle = '#ffb01e'; x.font = `bold ${Math.round(h * 0.8)}px sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, cx + w / 2, cy + h / 2 + 1);
+  }
+  function logo(x, cx, cy, s, city) {   // eurobus (CITY)
+    x.save(); x.textBaseline = 'alphabetic'; x.textAlign = 'left';
+    x.strokeStyle = '#2b3a8f'; x.lineWidth = s * 0.07; x.beginPath(); x.arc(cx + s * 0.32, cy - s * 0.3, s * 0.3, 0, 7); x.stroke();
+    x.fillStyle = '#d0234d'; x.font = `bold ${s * 0.36}px sans-serif`; x.fillText('E3', cx + s * 0.1, cy - s * 0.17);
+    x.font = `bold ${s * 0.72}px sans-serif`; x.fillStyle = '#2b3a8f'; x.fillText('euro', cx + s * 0.72, cy); const w = x.measureText('euro').width;
+    x.fillStyle = '#d0234d'; x.fillText('bus', cx + s * 0.72 + w, cy);
+    if (city) { x.font = `bold ${s * 0.36}px sans-serif`; x.fillStyle = '#d0234d'; x.fillText('CITY', cx + s * 0.72 + w * 1.05, cy + s * 0.42); }
+    x.restore();
+  }
+  function busSide(line, right) {   // bok 12 m × 3,27 m (od zeme po strechu), čelo vpravo
+    const [c, x] = cvs(1536, 420), k = 1536 / BUSL, Y = m => 420 - m * 420 / (BUSZ + BUSH);   // m = výška nad zemou
+    x.fillStyle = '#f4f4f2'; x.fillRect(0, 0, 1536, 420);
+    const fx = m => (BUSL - m) * k;   // m = vzdialenosť od čela
+    // vlna ružová a modrá (od zadu dole dopredu)
+    const wave = (col, o, th) => { x.fillStyle = col; x.beginPath(); x.moveTo(0, Y(1.55 + o)); x.bezierCurveTo(fx(8.5), Y(1.55 + o), fx(5.5), Y(0.55 + o), fx(0.4), Y(0.75 + o)); x.lineTo(fx(0.4), Y(0.75 + o - th)); x.bezierCurveTo(fx(5.5), Y(0.55 + o - th), fx(8.5), Y(1.55 + o - th), 0, Y(1.55 + o - th)); x.fill(); };
+    wave('#c8336e', 0.0, 0.16); wave('#2b3a8f', -0.24, 0.13);
+    // pás okien
+    x.fillStyle = '#1b2228'; x.fillRect(fx(11.75), Y(2.78), fx(0.15) - fx(11.75), Y(1.12) - Y(2.78));
+    x.fillStyle = '#3a4650'; for (let m = 1.3; m < 11.6; m += 1.45) x.fillRect(fx(m) - 3, Y(2.78), 6, Y(1.12) - Y(2.78));   // stĺpiky
+    ledText(x, line, fx(2.2), Y(2.72), (fx(0.8) - fx(2.2)), Y(2.45) - Y(2.72));
+    // dvere (pravá strana): predné, stredné, zadné
+    const doors = right ? [[0.35, 1.6], [5.0, 6.25], [9.6, 10.85]] : [];
+    for (const [a, b] of doors) {
+      x.fillStyle = '#9aa3a8'; x.fillRect(fx(b), Y(2.8), fx(a) - fx(b), Y(BUSZ) - Y(2.8));
+      x.fillStyle = '#26313a'; x.fillRect(fx(b) + 5, Y(2.75), fx(a) - fx(b) - 10, Y(BUSZ + 0.05) - Y(2.75));
+      x.fillStyle = '#9aa3a8'; x.fillRect((fx(a) + fx(b)) / 2 - 2, Y(2.8), 4, Y(BUSZ) - Y(2.8));
+    }
+    // podbehy kolies
+    x.fillStyle = '#2b2b2b'; x.fillRect(0, Y(0.3), 1536, Y(0) - Y(0.3));   // podvozok
+    x.fillStyle = '#1c1c1c'; for (const ax of [FAX, RAX]) { x.beginPath(); x.arc(fx(ax), Y(0.5), 0.6 * k, Math.PI, 0); x.lineTo(fx(ax) + 0.6 * k, 420); x.lineTo(fx(ax) - 0.6 * k, 420); x.fill(); }
+    logo(x, fx(right ? 9.2 : 9.0), Y(0.62), 0.55 * k, true);
+    x.fillStyle = '#d9d9d6'; x.fillRect(0, 0, 1536, 6);
+    return c;
+  }
+  function busEnd(line, front) {   // čelo / zadok 2,55 × 3,27 m
+    const [c, x] = cvs(256, 328), k = 256 / BUSW, Y = m => 328 - m * 328 / (BUSZ + BUSH);
+    x.fillStyle = '#f4f4f2'; x.fillRect(0, 0, 256, 328);
+    x.fillStyle = '#2b2b2b'; x.fillRect(0, Y(0.3), 256, Y(0) - Y(0.3));
+    if (front) {
+      x.fillStyle = '#1b2228'; x.fillRect(10, Y(2.9), 236, Y(1.0) - Y(2.9));
+      ledText(x, line, 30, Y(3.15), 196, Y(2.92) - Y(3.15));
+      x.fillStyle = '#e8edf0'; x.fillRect(18, Y(0.78), 46, 16); x.fillRect(192, Y(0.78), 46, 16);   // svetlá
+      x.fillStyle = '#222'; x.fillRect(40, Y(0.42), 176, 14);
+      logo(x, 44, Y(0.88), 30, false);
+    } else {
+      x.fillStyle = '#1b2228'; x.fillRect(24, Y(2.85), 208, Y(2.0) - Y(2.85));
+      ledText(x, line, 78, Y(3.12), 100, Y(2.9) - Y(3.12));
+      x.fillStyle = '#c62828'; x.fillRect(12, Y(1.0), 26, 30); x.fillRect(218, Y(1.0), 26, 30);
+      x.fillStyle = '#bfc3c4'; for (let i = 0; i < 6; i++) x.fillRect(60, Y(1.75) + i * 12, 136, 5);   // mriežka motora
+      logo(x, 62, Y(0.6), 26, false);
+    }
+    return c;
+  }
+  function busMats(line) {
+    if (BUSTEX[line]) return BUSTEX[line];
+    const t = c => { const tx = new THREE.CanvasTexture(c); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = maxA; return tx; };
+    const M = c => new THREE.MeshLambertMaterial({ map: t(c) });
+    const roof = new THREE.MeshLambertMaterial({ color: 0xe6e6e3 });
+    // poradie stien BoxGeometry: +x (čelo), -x (zadok), +y, -y, +z (pravý bok), -z (ľavý bok)
+    const sideR = busSide(line, true), sideL = busSide(line, false);
+    const mL = M(sideL); mL.map.wrapS = THREE.RepeatWrapping; mL.map.repeat.x = -1; mL.map.offset.x = 1;   // ľavý bok: čelo vľavo
+    BUSTEX[line] = [M(busEnd(line, true)), M(busEnd(line, false)), roof, roof, M(sideR), mL];
+    return BUSTEX[line];
+  }
+  let BUSGEO = null;
   function makeBus(line) {
-    const g = new THREE.Group(), col = LCOL[line] || 0x1f6fd1;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(12, 2.6, 2.5), new THREE.MeshLambertMaterial({ color: 0xf2f2ee })); body.position.y = 1.75; g.add(body);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(12.04, 0.55, 2.54), new THREE.MeshLambertMaterial({ color: col })); stripe.position.y = 0.85; g.add(stripe);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(11.6, 1.05, 2.53), new THREE.MeshLambertMaterial({ color: 0x223038 })); win.position.y = 2.2; g.add(win);
-    const front = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.5, 2.3), new THREE.MeshLambertMaterial({ color: 0x223038 })); front.position.set(6.0, 2.05, 0); g.add(front);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(9, 0.3, 2.0), new THREE.MeshLambertMaterial({ color: 0xdadad4 })); roof.position.y = 3.2; g.add(roof);
-    const wg = new THREE.CylinderGeometry(0.5, 0.5, 2.56, 12), wm = new THREE.MeshLambertMaterial({ color: 0x1a1a1a });
-    for (const x of [-3.6, 3.9]) { const w = new THREE.Mesh(wg, wm); w.rotation.x = Math.PI / 2; w.position.set(x, 0.5, 0); g.add(w); }
-    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const cx = cv.getContext('2d');
+    if (!BUSGEO) {
+      BUSGEO = {
+        body: new THREE.BoxGeometry(BUSL, BUSZ + BUSH, BUSW),
+        ac: new THREE.BoxGeometry(3.2, 0.32, 1.7), pod: new THREE.BoxGeometry(2.2, 0.28, 1.4),
+        wheel: new THREE.CylinderGeometry(0.5, 0.5, 0.32, 16), hub: new THREE.CylinderGeometry(0.28, 0.28, 0.34, 10),
+        acM: new THREE.MeshLambertMaterial({ color: 0xdcdcd8 }), tyre: new THREE.MeshLambertMaterial({ color: 0x1a1a1a }), hubM: new THREE.MeshLambertMaterial({ color: 0x6d7275 }),
+        mirror: new THREE.BoxGeometry(0.12, 0.35, 0.08)
+      };
+    }
+    const G = BUSGEO, g = new THREE.Group();
+    const body = new THREE.Mesh(G.body, busMats(line)); body.position.set(BUSL / 2 - BUSL / 2, (BUSZ + BUSH) / 2, 0); g.add(body);
+    // spodok karosérie je od zeme BUSZ, ale textúra ide od zeme -> telo začína pri zemi a podbehy kolies sú v textúre
+    const ac = new THREE.Mesh(G.ac, G.acM); ac.position.set(0.8, BUSZ + BUSH + 0.16, 0); g.add(ac);
+    const pod = new THREE.Mesh(G.pod, G.acM); pod.position.set(-4.4, BUSZ + BUSH + 0.14, 0); g.add(pod);
+    for (const ax of [FAX, RAX]) for (const s of [1, -1]) {
+      const w = new THREE.Mesh(G.wheel, G.tyre); w.rotation.x = Math.PI / 2; w.position.set(BUSL / 2 - ax, 0.5, s * (BUSW / 2 - 0.15)); g.add(w);
+      const h = new THREE.Mesh(G.hub, G.hubM); h.rotation.x = Math.PI / 2; h.position.copy(w.position); g.add(h);
+    }
+    for (const s of [1, -1]) { const m = new THREE.Mesh(G.mirror, G.tyre); m.position.set(BUSL / 2 + 0.25, 2.5, s * (BUSW / 2 + 0.05)); g.add(m); }
+    // číslo linky nad autobusom (len pri pohľade zďaleka)
+    const [cv, cx] = cvs(128, 64), col = LCOL[line] || 0x1f6fd1;
     cx.fillStyle = '#' + col.toString(16).padStart(6, '0'); cx.fillRect(0, 0, 128, 64); cx.fillStyle = '#fff'; cx.font = 'bold 48px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(line, 64, 34);
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: true })); sp.scale.set(4, 2, 1); sp.position.y = 5.2; g.add(sp);
-    g.userData.line = line; return g;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv) })); sp.scale.set(8, 4, 1); sp.position.y = 7; g.add(sp);
+    g.userData.line = line; g.userData.sp = sp; return g;
   }
   function routeAt(r, s) {   // bod a smer na trase vo vzdialenosti s
     const S = r.S, P = r.P; let lo = 0, hi = S.length - 1; s = Math.max(0, Math.min(S[hi], s));
@@ -576,6 +661,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         const y = Number.isFinite(hm) ? hm : (Number.isFinite(h0) ? h0 : 0);
         g.position.set(x, y + 0.05, z); g.rotation.set(0, 0, 0); g.rotation.y = Math.atan2(-dz, dx);
         if (Number.isFinite(h0) && Number.isFinite(h1)) g.rotation.z = Math.atan2(h1 - h0, 8);
+        g.userData.sp.visible = Math.hypot(x - cx, z - cz, camera.position.y - y) > 120;
         g.visible = true; used++;
       }
     }
