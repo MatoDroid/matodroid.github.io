@@ -972,7 +972,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   scene.add(SM.g);
   function smTex(s) {          // líce návestidla: 3 svetlá (vozidlá) alebo 2 (chodci/cyklisti), so šípkami pre smery
     const key = s.t + (s.s || []).join('') + (s.on === undefined ? '' : s.on); if (SM.mats[key]) return SM.mats[key];
-    const n = s.t === 'auto' ? 3 : 2, W = 64, H = 64 * n + 16, [cv, x] = cvs(W, H);
+    const n = s.t === 'auto' ? 3 : 2, W = 64, H = 64 * n + 16, [cv, x] = cvs(W * 2, H * 2); x.scale(2, 2);
     x.fillStyle = '#1b1d1f'; x.fillRect(0, 0, W, H);
     const cols = n === 3 ? ['#e8231f', '#f6b400', '#18c04c'] : ['#e8231f', '#18c04c'];
     const all = !s.s || s.s.length === 0 || s.s.length === 3;
@@ -985,7 +985,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         x.save(); x.translate(W / 2, cy);
         if (s.t === 'chodci') { x.beginPath(); x.arc(0, -14, 5, 0, 7); x.fill(); x.fillRect(-5, -8, 10, 16); x.fillRect(-5, 6, 4, 13); x.fillRect(2, 6, 4, 13); }
         else if (s.t === 'cyklo') { x.lineWidth = 4; x.strokeStyle = c; [-10, 10].forEach(d => { x.beginPath(); x.arc(d, 7, 8, 0, 7); x.stroke(); }); x.beginPath(); x.moveTo(-10, 7); x.lineTo(-2, -8); x.lineTo(10, 7); x.stroke(); }
-        else (s.s || []).forEach(d => { x.save(); x.rotate({ L: -Math.PI / 2, S: 0, R: Math.PI / 2 }[d]); x.fillRect(-3, -4, 6, 20); x.beginPath(); x.moveTo(-11, -2); x.lineTo(0, -19); x.lineTo(11, -2); x.fill(); x.restore(); });
+        else if ((s.s || []).length === 1) { x.save(); x.rotate({ L: -Math.PI / 2, S: 0, R: Math.PI / 2 }[s.s[0]]); x.fillRect(-3, -4, 6, 20); x.beginPath(); x.moveTo(-11, -2); x.lineTo(0, -19); x.lineTo(11, -2); x.fill(); x.restore(); }
+        else {          // kombinovaná šípka: spoločná nožička, vetvy so samostatnými hrotmi (ako na skutočnom návestidle)
+          const d = s.s || [], S_ = d.includes('S');
+          const seg = (x0, y0, x1, y1, head) => {
+            const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l, hl = 9, hw = 7.5;
+            x.lineWidth = 5.5; x.lineCap = 'butt'; x.strokeStyle = c; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1 - (head ? ux * hl * 0.8 : 0), y1 - (head ? uy * hl * 0.8 : 0)); x.stroke();
+            if (head) { x.beginPath(); x.moveTo(x1, y1); x.lineTo(x1 - ux * hl - uy * hw, y1 - uy * hl + ux * hw); x.lineTo(x1 - ux * hl + uy * hw, y1 - uy * hl - ux * hw); x.closePath(); x.fill(); }
+          };
+          const jy = S_ ? 5 : 3;                                           // bod rozvetvenia
+          seg(0, 19, 0, jy - 1, false);
+          if (S_) seg(0, jy + 1, 0, -20, true);
+          if (d.includes('R')) seg(-1, jy + 2, 15, jy - 14, true);
+          if (d.includes('L')) seg(1, jy + 2, -15, jy - 14, true);
+        }
         x.restore();
       }
       x.globalAlpha = 1;
