@@ -1048,7 +1048,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const OCY = [92283932.61304036, -568.0041102606862, -10187.60022996092, 0.9048113924572903, -0.1996731928639548, -0.8994800625594834, 9.45047395362053e-06, 0.00032563934556151253, -2.8306403486055842e-05, -0.0001083135138628677];
   function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
   function ortUpdate() {
-    const on = $('sem').style.display === 'block' && $('smOrt').checked;
+    const on = $('smOrt').checked;          // v režime ?semafory stále (aj so zavretým panelom)
     if (ORT.mesh) ORT.mesh.visible = on; if (!on) return;
     const cx = controls.target.x, cy = -controls.target.z;
     if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50) return;
