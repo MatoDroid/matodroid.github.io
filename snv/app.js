@@ -1021,9 +1021,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   scene.add(SM.g);
   function smTex(s) {          // líce návestidla: 3 svetlá (vozidlá) alebo 2 (chodci/cyklisti), so šípkami pre smery
     const key = s.t + (s.s || []).join('') + (s.on === undefined ? '' : s.on); if (SM.mats[key]) return SM.mats[key];
-    const n = s.t === 'auto' ? 3 : 2, W = 64, H = 64 * n + 16, [cv, x] = cvs(W * 2, H * 2); x.scale(2, 2);
+    const n = s.t === 'auto' ? 3 : s.t === 'sipka' ? 1 : 2, W = 64, H = 64 * n + 16, [cv, x] = cvs(W * 2, H * 2); x.scale(2, 2);
     x.fillStyle = '#1b1d1f'; x.fillRect(0, 0, W, H);
-    const cols = n === 3 ? ['#e8231f', '#f6b400', '#18c04c'] : ['#e8231f', '#18c04c'];
+    const cols = n === 3 ? ['#e8231f', '#f6b400', '#18c04c'] : n === 1 ? ['#18c04c'] : ['#e8231f', '#18c04c'];
+    if (n === 1 && !(s.s || []).length) s = Object.assign({}, s, { s: ['R'] });
     const all = !s.s || s.s.length === 0 || s.s.length === 3;
     cols.forEach((c, i) => {
       const cy = 8 + 64 * i + 32, lit = s.on === undefined ? true : !!((s.on >> i) & 1);     // on = bitová maska svietiacich svetiel (1 červená, 2 oranžová/zelená, 4 zelená)
@@ -1058,7 +1059,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const SMPOLE = new THREE.MeshLambertMaterial({ color: 0x5b6066 }), SMBOX = new THREE.MeshLambertMaterial({ color: 0x1b1d1f });
   function smBuild(s, i) {
     const g = new THREE.Group(), f = smTex(s), L = s.t === 'auto' ? (s.arm === true ? 4 : +s.arm || 0) : 0, arm = L > 0.2;
-    const base = s.v !== undefined && s.v !== '' && isFinite(+s.v) ? +s.v : (arm ? 6.0 - f.h : (s.t === 'auto' ? 2.6 : 2.2)), top = base + f.h + (arm ? 0.2 : 0);   // base = spodok svetla nad zemou
+    const base = s.v !== undefined && s.v !== '' && isFinite(+s.v) ? +s.v : (arm ? 6.0 - f.h : (s.t === 'auto' || s.t === 'sipka' ? 2.6 : 2.2)), top = base + f.h + (arm ? 0.2 : 0);   // base = spodok svetla nad zemou
     const pole = new THREE.Mesh(DZPOLE, SMPOLE); pole.scale.set(2.5, top, 2.5); g.add(pole);
     const head = new THREE.Group(); head.position.set((arm ? -L : 0) + (+s.b || 0), base + f.h / 2, 0.12);
     if (arm) { const a = new THREE.Mesh(new THREE.BoxGeometry(L + 0.2, 0.12, 0.12), SMPOLE); a.position.set(-L / 2 + 0.05, top - 0.06, 0.12); g.add(a); }
@@ -1085,12 +1086,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     SM.arrow.visible = !!s && $('sem').style.display === 'block';
     if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
     $('smN').textContent = `(${SM.list.length} ks)`;
-    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti' }[s.t]}${s.t === 'auto' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}${+s.b ? ' bok ' + s.b : ''}</option>`).join('');
+    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti', sipka: 'zelená šípka' }[s.t]}${s.t === 'auto' || s.t === 'sipka' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}${+s.b ? ' bok ' + s.b : ''}</option>`).join('');
     $('smKl').innerHTML = [...new Set(SM.list.map(s => s.k).filter(Boolean))].map(k => `<option value="${k}">`).join('');
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' || s.t === 'sipka' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
@@ -1146,7 +1147,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     list.forEach((s, i) => { (J[s.k || '?'] = J[s.k || '?'] || []).push(i); });
     const plan = {};
     for (const k in J) {
-      const ids = J[k], veh = ids.filter(i => list[i].t === 'auto'), ped = ids.filter(i => list[i].t !== 'auto');
+      const ids = J[k], veh = ids.filter(i => list[i].t === 'auto'), ped = ids.filter(i => list[i].t === 'chodci' || list[i].t === 'cyklo');
+      const sip = ids.filter(i => list[i].t === 'sipka');
       const trav = i => Math.atan2(-Math.sin(list[i].a), -Math.cos(list[i].a));          // smer jazdy k návestidlu
       const axes = [];                                                                       // osi (smer mod 180°)
       veh.forEach(i => { const th = ((trav(i) % Math.PI) + Math.PI) % Math.PI; let ax = axes.find(a => { const d = Math.abs(th - a.th); return Math.min(d, Math.PI - d) < 0.55; }); if (!ax) axes.push(ax = { th, n: [], left: [] }); const sd = list[i].s || []; (sd.length === 1 && sd[0] === 'L' ? ax.left : ax.n).push(i); });
@@ -1183,12 +1185,19 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         let best = null;                                                                     // najdlhší súvislý úsek povolených fáz
         for (let a = 0; a < phases.length; a++) { if (!ok[a]) continue; let b = a; while (b + 1 < phases.length && ok[b + 1]) b++;
           const len = phases[b].t1 - phases[a].t0; if (!best || len > best.len) best = { a, b, len }; a = b; }
-        if (!best) { pw.push({ i, t0: -1, t1: -1 }); return; }
+        if (!best) { pw.push({ i, arm, t0: -1, t1: -1 }); return; }
         phases[best.a].ped.push(i);
-        pw.push({ i, t0: phases[best.a].t0, t1: Math.max(phases[best.a].t0 + 5, phases[best.b].t1 - SMT.pedClr) });
+        pw.push({ i, arm, t0: phases[best.a].t0, t1: Math.max(phases[best.a].t0 + 5, phases[best.b].t1 - SMT.pedClr) });
+      });
+      // doplnková zelená šípka: svieti, keď má hlavné návestidlo toho istého príjazdu červenú a chodci na cieľovom ramene nemajú zelenú
+      const sp = sip.map(i => {
+        const s = list[i], dir = (s.s || [])[0] === 'L' ? 'L' : 'R', tgt = trav(i) + TURN[dir];
+        const main = veh.filter(v => Math.cos(trav(v) - trav(i)) > 0.9 && Math.hypot(list[v].x - s.x, list[v].y - s.y) < 25);
+        const peds = pw.filter(w => w.arm !== null && Math.cos(w.arm - tgt) > 0.8).map(w => w.i);
+        return { i, main, peds };
       });
       let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
-      plan[k] = { phases, pw, cyc: t, off: h % Math.max(1, t) };
+      plan[k] = { phases, pw, sp, cyc: t, off: h % Math.max(1, t) };
     }
     return plan;
   }
@@ -1202,6 +1211,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     });
     const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
     (P.pw || []).forEach(w => { out[w.i] = night ? 0 : tt >= w.t0 && tt < w.t1 ? 2 : 1; });
+    (P.sp || []).forEach(a => { out[a.i] = !night && a.main.length && a.main.every(v => out[v] === 1) && !a.peds.some(p => out[p] === 2) ? 1 : 0; });
     return out;
   }
   function smTick(force) {
@@ -1233,8 +1243,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     setInterval(ortUpdate, 700);
     $('smSel').onchange = e => { SM.sel = +e.target.value; smRender(); };
     $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
-    document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t !== 'auto') { s.s = []; s.arm = 0; } else if (!s.s || !s.s.length) s.s = ['S']; }));
-    ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); }));
+    document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t === 'sipka') { s.s = [(s.s || []).includes('L') && !(s.s || []).includes('R') ? 'L' : 'R']; s.arm = 0; } else if (s.t !== 'auto') { s.s = []; s.arm = 0; } else if (!s.s || !s.s.length) s.s = ['S']; }));
+    ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); else if (s.t === 'sipka') s.s = [d === 'L' ? 'L' : 'R']; }));
     $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' ? Math.max(0, +$('smArm').value || 0) : 0; });
     $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
     $('smV').onchange = () => smChange(s => { const v = $('smV').value.trim().replace(',', '.'); if (v === '' || !isFinite(+v)) delete s.v; else s.v = Math.max(0, Math.round(+v * 100) / 100); });
