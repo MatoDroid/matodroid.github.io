@@ -1097,10 +1097,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
   }
   function smChange(fn) { const s = SM.list[SM.sel]; if (!s) return; fn(s); smStore(); smRender(); }
-  function smPole(i) { const s = SM.list[i]; return SM.list.map((q, j) => Math.hypot(q.x - s.x, q.y - s.y) < 0.05 ? j : -1).filter(j => j >= 0); }   // všetky svetlá na stĺpe
+  function smPole(i) {           // všetky svetlá na stĺpe (do 1,5 m od seba, reťazovo, tá istá križovatka)
+    const out = [i], k = SM.list[i].k || '';
+    for (let a = 0; a < out.length; a++) { const s = SM.list[out[a]];
+      SM.list.forEach((q, j) => { if (!out.includes(j) && (q.k || '') === k && Math.hypot(q.x - s.x, q.y - s.y) < 1.5) out.push(j); }); }
+    return out.sort((a, b) => a - b);
+  }
   function smTurn(fn) {          // otočenie vybraného svetla, pri „celý stĺp“ rovnakým uhlom aj ostatných svetiel stĺpa
     const s = SM.list[SM.sel]; if (!s) return; const a0 = s.a; fn(s); const d = s.a - a0;
-    if ($('smWhole').checked) smPole(SM.sel).forEach(j => { if (j !== SM.sel) SM.list[j].a += d; });
+    if ($('smWhole').checked) { const ids = smPole(SM.sel), c = Math.cos(d), sn = Math.sin(d);
+      ids.forEach(j => { if (j === SM.sel) return; const q = SM.list[j], ox = q.x - s.x, oy = q.y - s.y;
+        q.a += d; q.x = Math.round((s.x + ox * c - oy * sn) * 100) / 100; q.y = Math.round((s.y + ox * sn + oy * c) * 100) / 100; }); }
     smStore(); smRender();
   }
   const smFaceCam = (s) => { s.a = Math.atan2(-camera.position.z - s.y, camera.position.x - s.x); };
@@ -1112,7 +1119,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       smFaceCam(s); SM.list.push(s); SM.sel = SM.list.length - 1;
     } else if (SM.mode === 'move') {
       const s = SM.list[SM.sel];
-      if (s) { const ids = $('smWhole').checked || SM.moveIds ? (SM.moveIds || smPole(SM.sel)) : [SM.sel]; ids.forEach(i => { SM.list[i].x = x; SM.list[i].y = y; }); }
+      if (s) { const ids = $('smWhole').checked || SM.moveIds ? (SM.moveIds || smPole(SM.sel)) : [SM.sel]; const dx = x - s.x, dy = y - s.y; ids.forEach(i => { const q = SM.list[i]; q.x = Math.round((q.x + dx) * 100) / 100; q.y = Math.round((q.y + dy) * 100) / 100; }); }
       SM.mode = ''; SM.moveIds = null;
     }
     smStore(); smRender();
