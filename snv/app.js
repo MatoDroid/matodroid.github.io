@@ -1222,7 +1222,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const sp = sip.map(i => {
         const s = list[i], dir = (s.s || [])[0] === 'L' ? 'L' : 'R', tgt = trav(i) + TURN[dir];
         const main = veh.filter(v => Math.cos(trav(v) - trav(i)) > 0.9 && Math.hypot(list[v].x - s.x, list[v].y - s.y) < 25);
-        const peds = pw.filter(w => w.arm !== null && Math.cos(w.arm - tgt) > 0.8).map(w => w.i);
+        const peds = pw.filter(w => w.arm !== null && (Math.cos(w.arm - tgt) > 0.8 || Math.cos(w.arm - trav(i) - Math.PI) > 0.8)).map(w => w.i);   // chodci na cieľovom aj vlastnom ramene
         const conf = veh.filter(v => !main.includes(v) && (list[v].s || []).some(m => Math.cos(trav(v) + TURN[m] - tgt) > 0.8));   // iné prúdy smerujúce do cieľového ramena
         const wp = cw && phases.find(p => Math.cos(p.arm - (trav(i) + Math.PI) - Math.PI / 2) > 0.8);   // dookola: šípka len počas zelenej príjazdu sprava
         return { i, main, peds, conf, win: wp ? [wp.t0, wp.t1] : null };
