@@ -1216,6 +1216,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         phases[best.a].ped.push(i);
         pw.push({ i, arm, t0: phases[best.a].t0, t1: Math.max(phases[best.a].t0 + 5, phases[best.b].t1 - SMT.pedClr) });
       });
+      const miss = pw.filter(w => w.t0 < 0);                                                // chodci bez voľnej fázy -> samostatná fáza pre chodcov (autá všetky červené)
+      if (miss.length) { const t0 = t + 1, t1 = t0 + 12; miss.forEach(w => { w.t0 = t0; w.t1 = t1; }); t = t1 + SMT.pedClr; }
       // doplnková zelená šípka: svieti, keď má hlavné návestidlo toho istého príjazdu červenú a chodci na cieľovom ramene nemajú zelenú
       const sp = sip.map(i => {
         const s = list[i], dir = (s.s || [])[0] === 'L' ? 'L' : 'R', tgt = trav(i) + TURN[dir];
