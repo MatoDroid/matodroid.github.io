@@ -1092,7 +1092,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smName').value = s.n || ''; $('smK').value = s.k || ''; $('smSm').style.opacity = s.t === 'auto' || s.t === 'sipka' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smName').value = s.n || ''; $('smK').value = s.k || ''; $('smRk').value = s.rk || ''; $('smSm').style.opacity = s.t === 'auto' || s.t === 'sipka' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
@@ -1182,6 +1182,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
           if (ax.left.length) phases.push({ g: SMT.gLeft, veh: ax.left, ped: [], th: null });
         }
       });
+      const cw = ids.some(i => list[i].rk === 'cw');
+      if (cw) {                                                                              // každý príjazd samostatne, dookola v smere hodinových ručičiek
+        phases.length = 0; const ap = [];
+        veh.forEach(i => { const f = trav(i) + Math.PI; let a = ap.find(q => Math.cos(q.f - f) > 0.9); if (!a) ap.push(a = { f, v: [] }); a.v.push(i); });
+        const nf = f => ((f % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+        ap.sort((a, b) => nf(b.f) - nf(a.f)).forEach(a => phases.push({ g: 20, veh: a.v, ped: [], th: a.f, grp: a.f, arm: a.f }));
+      }
       if (!phases.length && ped.length) phases.push({ g: SMT.gSide, veh: [], ped: [], th: null });
       let t = 0; phases.forEach(p => { p.t0 = t + SMT.ra; p.t1 = p.t0 + p.g; t = p.t1 + SMT.am + SMT.ar; });
       // chodci: prechod cez rameno križovatky; zelená len vo fázach bez kolíznych prúdov
@@ -1192,11 +1199,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       ped.forEach(i => {
         const w = trav(i), pa = Math.atan2(list[i].y - cy, list[i].x - cx); let arm = null, bc = -2;
         arms.forEach(f => { if (Math.abs(Math.cos(w - f)) < 0.5 && Math.cos(f - pa) > bc) { bc = Math.cos(f - pa); arm = f; } });
-        const ok = phases.map(p => arm === null || !p.veh.some(v => { const sv = list[v], d = sv.s || [];
-          if (Math.cos(trav(v) + Math.PI - arm) > 0.8) return true;                          // vchádza z ramena prechodu
-          const arrow = d.length < 3;
-          return arrow && d.some(m => Math.cos(trav(v) + TURN[m] - arm) > 0.8);             // šípka smeruje do ramena prechodu
-        }));
+        const hard = v => { const d = list[v].s || [];
+          return Math.cos(trav(v) + Math.PI - arm) > 0.8 || (d.includes('S') && Math.cos(trav(v) - arm) > 0.8); };   // vchádza z ramena / ide rovno cez prechod
+        const arw = v => { const d = list[v].s || []; return d.length < 3 && d.some(m => m !== 'S' && Math.cos(trav(v) + TURN[m] - arm) > 0.8); };  // šípka do ramena
+        const ok = phases.map(p => arm === null || (cw ? Math.cos(p.arm + Math.PI / 2 - arm) > 0.8 : !p.veh.some(v => hard(v) || arw(v))));
+        if (!cw && arm !== null && !ok.some(Boolean)) {                                     // žiadna voľná fáza: chodci na začiatku fázy, šípky do ich ramena štartujú neskôr
+          let fb = null; phases.forEach(p => { if (!p.veh.some(hard) && (!fb || p.g > fb.g)) fb = p; });
+          if (fb) { const pe = fb.t0 + Math.max(7, Math.round(fb.g * 0.35)); fb.d = fb.d || {};
+            fb.veh.filter(arw).forEach(v => { fb.d[v] = Math.max(fb.d[v] || 0, pe + SMT.pedClr); });
+            fb.ped.push(i); pw.push({ i, arm, t0: fb.t0, t1: pe }); return; }
+        }
         let best = null;                                                                     // najdlhší súvislý úsek povolených fáz
         for (let a = 0; a < phases.length; a++) { if (!ok[a]) continue; let b = a; while (b + 1 < phases.length && ok[b + 1]) b++;
           const len = phases[b].t1 - phases[a].t0; if (!best || len > best.len) best = { a, b, len }; a = b; }
@@ -1209,7 +1221,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         const s = list[i], dir = (s.s || [])[0] === 'L' ? 'L' : 'R', tgt = trav(i) + TURN[dir];
         const main = veh.filter(v => Math.cos(trav(v) - trav(i)) > 0.9 && Math.hypot(list[v].x - s.x, list[v].y - s.y) < 25);
         const peds = pw.filter(w => w.arm !== null && Math.cos(w.arm - tgt) > 0.8).map(w => w.i);
-        return { i, main, peds };
+        const conf = veh.filter(v => !main.includes(v) && (list[v].s || []).some(m => Math.cos(trav(v) + TURN[m] - tgt) > 0.8));   // iné prúdy smerujúce do cieľového ramena
+        const wp = cw && phases.find(p => Math.cos(p.arm - (trav(i) + Math.PI) - Math.PI / 2) > 0.8);   // dookola: šípka len počas zelenej príjazdu sprava
+        return { i, main, peds, conf, win: wp ? [wp.t0, wp.t1] : null };
       });
       let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
       plan[k] = { phases, pw, sp, cyc: t, off: h % Math.max(1, t) };
@@ -1221,12 +1235,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const c = busClock(), hr = c.getHours(), sec = c.getHours() * 3600 + c.getMinutes() * 60 + c.getSeconds() + c.getMilliseconds() / 1000;
     const night = hr >= SMT.night[0] || hr < SMT.night[1];
     P.phases.forEach(p => {
-      p.veh.forEach(i => { if (night) { out[i] = (Math.floor(sec) % 2) ? 2 : 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
-        out[i] = tt >= p.t0 - SMT.ra && tt < p.t0 ? 3 : tt >= p.t0 && tt < p.t1 ? 4 : tt >= p.t1 && tt < p.t1 + SMT.am ? 2 : 1; });
+      p.veh.forEach(i => { if (night) { out[i] = (Math.floor(sec) % 2) ? 2 : 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc, t0 = (p.d && p.d[i]) || p.t0;
+        out[i] = tt >= t0 - SMT.ra && tt < t0 ? 3 : tt >= t0 && tt < p.t1 ? 4 : tt >= p.t1 && tt < p.t1 + SMT.am ? 2 : 1; });
     });
     const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
     (P.pw || []).forEach(w => { out[w.i] = night ? 0 : tt >= w.t0 && tt < w.t1 ? 2 : 1; });
-    (P.sp || []).forEach(a => { out[a.i] = !night && a.main.length && a.main.every(v => out[v] === 1) && !a.peds.some(p => out[p] === 2) ? 1 : 0; });
+    (P.sp || []).forEach(a => { out[a.i] = !night && (!a.win || (tt >= a.win[0] && tt < a.win[1])) && a.main.length && a.main.every(v => out[v] === 1) && (a.conf || []).every(v => out[v] === 1) && !a.peds.some(p => out[p] === 2) ? 1 : 0; });
     return out;
   }
   function smTick(force) {
@@ -1264,6 +1278,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smP').onchange = () => smChange(s => { s.p = $('smP').value; });
     $('smV').onchange = () => smChange(s => { const v = $('smV').value.trim().replace(',', '.'); if (v === '' || !isFinite(+v)) delete s.v; else s.v = Math.max(0, Math.round(+v * 100) / 100); });
     $('smB').onchange = () => smChange(s => { s.b = Math.round((+$('smB').value || 0) * 100) / 100; if (!s.b) delete s.b; });
+    $('smRk').onchange = () => { const s = SM.list[SM.sel]; if (!s) return; const k = s.k || '', v = $('smRk').value; SM.list.forEach(q => { if ((q.k || '') === k) { if (v) q.rk = v; else delete q.rk; } }); smStore(); smRender(); };
     $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
     document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smTurn(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
     $('smFace').onclick = () => smTurn(smFaceCam);
