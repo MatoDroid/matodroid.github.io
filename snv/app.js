@@ -1097,11 +1097,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
   }
   function smChange(fn) { const s = SM.list[SM.sel]; if (!s) return; fn(s); smStore(); smRender(); }
-  function smPole(i) {           // všetky svetlá na stĺpe (do 1,5 m od seba, reťazovo, tá istá križovatka)
-    const out = [i], k = SM.list[i].k || '';
-    for (let a = 0; a < out.length; a++) { const s = SM.list[out[a]];
-      SM.list.forEach((q, j) => { if (!out.includes(j) && (q.k || '') === k && Math.hypot(q.x - s.x, q.y - s.y) < 1.5) out.push(j); }); }
-    return out.sort((a, b) => a - b);
+  function smPole(i) {           // stĺp = všetky svetlá s rovnakou polohou (vzniknuté cez „Kópia na stĺp“)
+    const s = SM.list[i]; return SM.list.map((q, j) => Math.hypot(q.x - s.x, q.y - s.y) < 0.05 ? j : -1).filter(j => j >= 0);
   }
   function smTurn(fn) {          // otočenie vybraného svetla, pri „celý stĺp“ rovnakým uhlom aj ostatných svetiel stĺpa
     const s = SM.list[SM.sel]; if (!s) return; const a0 = s.a; fn(s); const d = s.a - a0;
