@@ -1112,7 +1112,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const OCY = [92283932.61304036, -568.0041102606862, -10187.60022996092, 0.9048113924572903, -0.1996731928639548, -0.8994800625594834, 9.45047395362053e-06, 0.00032563934556151253, -2.8306403486055842e-05, -0.0001083135138628677];
   function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
   function ortUpdate() {
-    const on = $('smOrt').checked;          // v režime ?semafory stále (aj so zavretým panelom)
+    const on = SM.mode === 'add' || SM.mode === 'move';          // ostré ortofoto len pri pridávaní / presune
     if (ORT.mesh) ORT.mesh.visible = on; if (!on) return;
     const cx = controls.target.x, cy = -controls.target.z;
     if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50) return;
@@ -1225,8 +1225,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (!ed) { smRender(); return; }
     $('btnSem').style.display = 'block';
     $('btnSem').onclick = () => { const e = $('sem'); e.style.display = e.style.display === 'block' ? 'none' : 'block'; if (e.style.display !== 'block') SM.mode = ''; smRender(); };
-    $('smAdd').onclick = () => { SM.mode = SM.mode === 'add' ? '' : 'add'; smRender(); };
-    $('smMove').onclick = () => { if (SM.sel >= 0) { SM.mode = 'move'; smRender(); } };
+    const smMin = v => { $('smBody').style.display = v ? 'none' : ''; $('smMin').textContent = v ? '▴ rozbaliť' : '▾ zbaliť'; };
+    $('smMin').onclick = () => smMin($('smBody').style.display !== 'none');
+    const narrow = () => innerWidth < 800;
+    $('smAdd').onclick = () => { SM.mode = SM.mode === 'add' ? '' : 'add'; if (SM.mode && narrow()) smMin(true); smRender(); ortUpdate(); };
+    $('smMove').onclick = () => { if (SM.sel >= 0) { SM.mode = 'move'; if (narrow()) smMin(true); smRender(); ortUpdate(); } };
+    setInterval(ortUpdate, 700);
     $('smSel').onchange = e => { SM.sel = +e.target.value; smRender(); };
     $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
     document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t !== 'auto') { s.s = []; s.arm = 0; } else if (!s.s || !s.s.length) s.s = ['S']; }));
