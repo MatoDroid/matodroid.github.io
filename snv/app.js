@@ -1152,16 +1152,43 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       veh.forEach(i => { const th = ((trav(i) % Math.PI) + Math.PI) % Math.PI; let ax = axes.find(a => { const d = Math.abs(th - a.th); return Math.min(d, Math.PI - d) < 0.55; }); if (!ax) axes.push(ax = { th, n: [], left: [] }); const sd = list[i].s || []; (sd.length === 1 && sd[0] === 'L' ? ax.left : ax.n).push(i); });
       axes.sort((a, b) => (b.n.length + b.left.length) - (a.n.length + a.left.length));
       const phases = [];
-      axes.forEach((ax, q) => { if (ax.n.length) phases.push({ g: q === 0 ? SMT.gMain : SMT.gSide, veh: ax.n, ped: [], th: ax.th }); if (ax.left.length) phases.push({ g: SMT.gLeft, veh: ax.left, ped: [], th: null }); });
-      if (!phases.length && ped.length) phases.push({ g: SMT.gSide, veh: [], ped: [], th: null });
-      ped.forEach(i => {                                                                     // chodci: súbežne s osou rovnobežnou so smerom chôdze
-        const w = ((trav(i) % Math.PI) + Math.PI) % Math.PI; let best = null, bc = 0.6;
-        phases.forEach(p => { if (p.th === null) return; const c = Math.abs(Math.cos(w - p.th)); if (c > bc) { bc = c; best = p; } });
-        (best || phases[phases.length - 1]).ped.push(i);
+      axes.forEach((ax, q) => {
+        const g = q === 0 ? SMT.gMain : SMT.gSide, all = ax.n.concat(ax.left);
+        const side = i => Math.cos(trav(i) - ax.th) > 0 ? 0 : 1;                           // ktorý z dvoch protismerov osi
+        const hasL = d => all.some(i => side(i) === d && (list[i].s || []).includes('L') && (list[i].s || []).length > 1);   // ľavé spolu s rovno (bez vlastnej šípky)
+        const hasS = d => all.some(i => side(i) === d && (list[i].s || []).includes('S'));
+        if ((hasL(0) && hasS(1)) || (hasL(1) && hasS(0))) {                                // kolízia ľavé × protismer rovno -> každý protismer samostatne
+          const grp = ax.th;
+          [0, 1].forEach(d => { const v = all.filter(i => side(i) === d); if (v.length) phases.push({ g: Math.round(g * 0.75), veh: v, ped: [], th: ax.th, grp }); });
+        } else {
+          if (ax.n.length) phases.push({ g, veh: ax.n, ped: [], th: ax.th, grp: ax.th });
+          if (ax.left.length) phases.push({ g: SMT.gLeft, veh: ax.left, ped: [], th: null });
+        }
       });
+      if (!phases.length && ped.length) phases.push({ g: SMT.gSide, veh: [], ped: [], th: null });
       let t = 0; phases.forEach(p => { p.t0 = t + SMT.ra; p.t1 = p.t0 + p.g; t = p.t1 + SMT.am + SMT.ar; });
+      // chodci: prechod cez rameno križovatky; zelená len vo fázach bez kolíznych prúdov
+      // (vozidlá vchádzajúce z ramena = vždy kolízia; odbočujúce do ramena = kolízia pri šípke, pri plnom svetle dávajú prednosť chodcom)
+      const cx = ids.reduce((q, i) => q + list[i].x, 0) / ids.length, cy = ids.reduce((q, i) => q + list[i].y, 0) / ids.length;
+      const arms = []; veh.forEach(i => { const f = trav(i) + Math.PI; if (!arms.some(a => Math.cos(a - f) > 0.85)) arms.push(f); });
+      const TURN = { L: Math.PI / 2, S: 0, R: -Math.PI / 2 }, pw = [];
+      ped.forEach(i => {
+        const w = trav(i), pa = Math.atan2(list[i].y - cy, list[i].x - cx); let arm = null, bc = -2;
+        arms.forEach(f => { if (Math.abs(Math.cos(w - f)) < 0.5 && Math.cos(f - pa) > bc) { bc = Math.cos(f - pa); arm = f; } });
+        const ok = phases.map(p => arm === null || !p.veh.some(v => { const sv = list[v], d = sv.s || [];
+          if (Math.cos(trav(v) + Math.PI - arm) > 0.8) return true;                          // vchádza z ramena prechodu
+          const arrow = d.length < 3;
+          return arrow && d.some(m => Math.cos(trav(v) + TURN[m] - arm) > 0.8);             // šípka smeruje do ramena prechodu
+        }));
+        let best = null;                                                                     // najdlhší súvislý úsek povolených fáz
+        for (let a = 0; a < phases.length; a++) { if (!ok[a]) continue; let b = a; while (b + 1 < phases.length && ok[b + 1]) b++;
+          const len = phases[b].t1 - phases[a].t0; if (!best || len > best.len) best = { a, b, len }; a = b; }
+        if (!best) { pw.push({ i, t0: -1, t1: -1 }); return; }
+        phases[best.a].ped.push(i);
+        pw.push({ i, t0: phases[best.a].t0, t1: Math.max(phases[best.a].t0 + 5, phases[best.b].t1 - SMT.pedClr) });
+      });
       let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997;
-      plan[k] = { phases, cyc: t, off: h % Math.max(1, t) };
+      plan[k] = { phases, pw, cyc: t, off: h % Math.max(1, t) };
     }
     return plan;
   }
@@ -1172,9 +1199,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     P.phases.forEach(p => {
       p.veh.forEach(i => { if (night) { out[i] = (Math.floor(sec) % 2) ? 2 : 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
         out[i] = tt >= p.t0 - SMT.ra && tt < p.t0 ? 3 : tt >= p.t0 && tt < p.t1 ? 4 : tt >= p.t1 && tt < p.t1 + SMT.am ? 2 : 1; });
-      p.ped.forEach(i => { if (night) { out[i] = 0; return; } const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
-        out[i] = tt >= p.t0 && tt < Math.max(p.t0 + 5, p.t1 - SMT.pedClr) ? 2 : 1; });
     });
+    const tt = ((sec + P.off) % P.cyc + P.cyc) % P.cyc;
+    (P.pw || []).forEach(w => { out[w.i] = night ? 0 : tt >= w.t0 && tt < w.t1 ? 2 : 1; });
     return out;
   }
   function smTick(force) {
