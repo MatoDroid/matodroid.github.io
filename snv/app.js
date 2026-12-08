@@ -1257,8 +1257,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   async function smInit() {
     const ed = /semafor/i.test(location.search); SM.ed = ed;
-    let saved = null; if (ed) try { saved = JSON.parse(localStorage.getItem('semafory') || 'null'); } catch (e) { }
-    if (!saved) { try { const r = await fetch('semafory.json?v=' + Date.now()); if (r.ok) saved = await r.json(); } catch (e) { } }
+    let saved = null, pub = null, pubTxt = '';
+    try { const r = await fetch('semafory.json?v=' + Date.now()); if (r.ok) { pubTxt = await r.text(); pub = JSON.parse(pubTxt); } } catch (e) { }
+    if (ed) try {                                  // lokálna kópia len ak vychádza z aktuálne publikovanej verzie; inak publikovaná (lokálna ide do zálohy)
+      const loc = localStorage.getItem('semafory'), base = localStorage.getItem('semafory_base');
+      if (loc && (!pub || base === pubTxt)) saved = JSON.parse(loc);
+      else { if (loc && loc !== pubTxt) localStorage.setItem('semafory_zaloha', loc); if (pub) { localStorage.setItem('semafory', pubTxt); localStorage.setItem('semafory_base', pubTxt); } }
+    } catch (e) { }
+    if (!saved) saved = pub;
     SM.list = saved || []; SM.sel = SM.list.length ? 0 : -1;
     setInterval(() => smTick(false), 200);
     if (!ed) { smRender(); return; }
