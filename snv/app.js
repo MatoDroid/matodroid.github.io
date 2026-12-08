@@ -1086,25 +1086,35 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     SM.arrow.visible = !!s && $('sem').style.display === 'block';
     if (s) { const h = heightAt(s.x, -s.y); SM.arrow.position.set(s.x, (h === h ? h : 0) + 0.4, -s.y); SM.arrow.rotation.y = Math.atan2(Math.cos(s.a), -Math.sin(s.a)); }
     $('smN').textContent = `(${SM.list.length} ks)`;
-    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${(s.k || '?').slice(0, 26)} · ${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti', sipka: 'zelená šípka' }[s.t]}${s.t === 'auto' || s.t === 'sipka' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}${+s.b ? ' bok ' + s.b : ''}</option>`).join('');
+    $('smSel').innerHTML = SM.list.map((s, i) => `<option value="${i}"${i === SM.sel ? ' selected' : ''}>${i + 1}. ${s.n ? s.n.slice(0, 24) + ' · ' : (s.k || '?').slice(0, 26) + ' · '}${{ auto: 'vozidlá', chodci: 'chodci', cyklo: 'cyklisti', sipka: 'zelená šípka' }[s.t]}${s.t === 'auto' || s.t === 'sipka' ? ' ' + (s.s || []).map(d => ({ L: '↰', S: '↑', R: '↱' }[d])).join('') + ((s.arm === true || +s.arm > 0.2) ? ' výl. ' + (s.arm === true ? 4 : +s.arm) + ' m' : '') : ''}${+s.b ? ' bok ' + s.b : ''}</option>`).join('');
     $('smKl').innerHTML = [...new Set(SM.list.map(s => s.k).filter(Boolean))].map(k => `<option value="${k}">`).join('');
     if (s) {
       document.querySelectorAll('input[name=smT]').forEach(r => r.checked = r.value === s.t);
       $('smL').checked = (s.s || []).includes('L'); $('smS').checked = (s.s || []).includes('S'); $('smR').checked = (s.s || []).includes('R');
-      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smSm').style.opacity = s.t === 'auto' || s.t === 'sipka' ? 1 : .4;
+      $('smArm').value = s.arm === true ? 4 : (+s.arm || 0); $('smB').value = +s.b || 0; $('smV').value = s.v !== undefined ? s.v : ''; $('smP').value = s.p || ''; $('smName').value = s.n || ''; $('smK').value = s.k || ''; $('smSm').style.opacity = s.t === 'auto' || s.t === 'sipka' ? 1 : .4;
     }
     $('smMode').textContent = SM.mode === 'add' ? 'klikni do mapy…' : SM.mode === 'move' ? 'klikni na nové miesto…' : '';
     $('smAdd').textContent = SM.mode === 'add' ? '✕ Koniec pridávania' : '+ Pridať klikom do mapy';
   }
   function smChange(fn) { const s = SM.list[SM.sel]; if (!s) return; fn(s); smStore(); smRender(); }
+  function smPole(i) { const s = SM.list[i]; return SM.list.map((q, j) => Math.hypot(q.x - s.x, q.y - s.y) < 0.05 ? j : -1).filter(j => j >= 0); }   // všetky svetlá na stĺpe
+  function smTurn(fn) {          // otočenie vybraného svetla, pri „celý stĺp“ rovnakým uhlom aj ostatných svetiel stĺpa
+    const s = SM.list[SM.sel]; if (!s) return; const a0 = s.a; fn(s); const d = s.a - a0;
+    if ($('smWhole').checked) smPole(SM.sel).forEach(j => { if (j !== SM.sel) SM.list[j].a += d; });
+    smStore(); smRender();
+  }
   const smFaceCam = (s) => { s.a = Math.atan2(-camera.position.z - s.y, camera.position.x - s.x); };
   function smClick(p) {
     const x = Math.round(p.x * 100) / 100, y = Math.round(-p.z * 100) / 100;
     if (SM.mode === 'add') {
       const t = document.querySelector('input[name=smT]:checked').value;
-      const s = { k: $('smK').value.trim(), t, s: t === 'auto' ? ['L', 'S', 'R'].filter(d => $('sm' + d).checked) : [], arm: t === 'auto' ? (+$('smArm').value || 0) : 0, x, y, a: 0 };
+      const s = { k: $('smK').value.trim(), t, s: t === 'auto' ? ['L', 'S', 'R'].filter(d => $('sm' + d).checked) : t === 'sipka' ? [$('smL').checked && !$('smR').checked ? 'L' : 'R'] : [], arm: t === 'auto' ? (+$('smArm').value || 0) : 0, x, y, a: 0 };
       smFaceCam(s); SM.list.push(s); SM.sel = SM.list.length - 1;
-    } else if (SM.mode === 'move') { const s = SM.list[SM.sel]; if (s) { s.x = x; s.y = y; } SM.mode = ''; }
+    } else if (SM.mode === 'move') {
+      const s = SM.list[SM.sel];
+      if (s) { const ids = $('smWhole').checked || SM.moveIds ? (SM.moveIds || smPole(SM.sel)) : [SM.sel]; ids.forEach(i => { SM.list[i].x = x; SM.list[i].y = y; }); }
+      SM.mode = ''; SM.moveIds = null;
+    }
     smStore(); smRender();
   }
   // ostré mestské ortofoto (10 cm, dlaždice zoom 20) pod editorom: lokálne x,y -> pixel Web Mercator (polynóm 3. st., chyba < 0,001 px)
@@ -1250,8 +1260,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smV').onchange = () => smChange(s => { const v = $('smV').value.trim().replace(',', '.'); if (v === '' || !isFinite(+v)) delete s.v; else s.v = Math.max(0, Math.round(+v * 100) / 100); });
     $('smB').onchange = () => smChange(s => { s.b = Math.round((+$('smB').value || 0) * 100) / 100; if (!s.b) delete s.b; });
     $('smK').onchange = () => smChange(s => { s.k = $('smK').value.trim(); });
-    document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smChange(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
-    $('smFace').onclick = () => smChange(smFaceCam);
+    document.querySelectorAll('#sem [data-r]').forEach(b => b.onclick = () => smTurn(s => { s.a += (+b.dataset.r) * Math.PI / 180; }));
+    $('smFace').onclick = () => smTurn(smFaceCam);
+    $('smName').onchange = () => smChange(s => { const v = $('smName').value.trim(); if (v) s.n = v; else delete s.n; });
+    $('smRenK').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const old = s.k || ''; const v = prompt(`Nový názov križovatky „${old || '?'}“ (premenuje všetky jej svetlá):`, old); if (v === null) return;
+      SM.list.forEach(q => { if ((q.k || '') === old) q.k = v.trim(); }); smStore(); smRender(); };
+    $('smDupPole').onclick = () => { if (SM.sel < 0) return; const ids = smPole(SM.sel), n0 = SM.list.length;
+      ids.forEach(i => SM.list.push(JSON.parse(JSON.stringify(SM.list[i]))));
+      SM.sel = n0 + ids.indexOf(SM.sel); SM.moveIds = ids.map((_, j) => n0 + j); SM.mode = 'move'; $('smWhole').checked = true; if (innerWidth < 800) smMin(true);
+      smStore(); smRender(); ortUpdate(); };
     $('smDel').onclick = () => { if (SM.sel < 0 || !confirm('Zmazať vybraný semafor?')) return; SM.list.splice(SM.sel, 1); SM.sel = Math.min(SM.sel, SM.list.length - 1); smStore(); smRender(); };
     $('smDup').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; SM.list.push(Object.assign({}, s, { s: [...(s.s || [])] })); SM.sel = SM.list.length - 1; smStore(); smRender(); };
     const out = () => JSON.stringify(SM.list.map(s => Object.assign({}, s, { a: Math.round(s.a * 1000) / 1000 })));
