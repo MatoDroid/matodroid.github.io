@@ -232,7 +232,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       try { await navigator.clipboard.writeText(txt); $('edCopy').textContent = 'Skopírované ✓'; setTimeout(() => $('edCopy').textContent = 'Kopírovať hodnoty', 2000); } catch (e) { }
     };
     $('btnEdit').onclick = () => { const e = $('edit'); e.style.display = e.style.display === 'block' ? 'none' : 'block'; edRefresh(); };
-    $('btnEdit').style.display = 'block';
+    if (/budov/i.test(location.search)) $('btnEdit').style.display = 'block';   // tlačidlo len s ?budovy v adrese
   }
   edInit();
   async function setObjects(t, want) {
