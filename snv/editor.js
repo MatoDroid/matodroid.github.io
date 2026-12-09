@@ -1,0 +1,259 @@
+// Editor na kontrolu a opravu polohy/natočenia: ?znacky (dopravné značky) alebo ?lampy (verejné osvetlenie).
+// Dáta: znacky.json / lampy_body.json + *_kontrola.json (upozornenia) + *_opravy.json (publikované opravy) + localStorage.
+// Výstup: súbor znacky_opravy.json / lampy_opravy.json; do mapy ho zapracuje praca/20_znacky.py resp. praca/15_lampy.py.
+(async function () {
+  const KIND = /[?&]znacky/i.test(location.search) ? 'znacky' : /[?&]lampy/i.test(location.search) ? 'lampy' : null;
+  if (!KIND) return;
+  while (!window.__app || !window.__app.pick) await new Promise(r => setTimeout(r, 200));
+  const A = window.__app, { scene, camera, controls, heightAt } = A;
+  const canvas = document.getElementById('c'), SIGN = KIND === 'znacky';
+  const getJ = async (u, d) => { try { const r = await fetch(u + '?v=' + Date.now()); return r.ok ? await r.json() : d; } catch (e) { return d; } };
+  const base = await getJ(SIGN ? 'znacky.json' : 'lampy_body.json', []);
+  const KON = await getJ(KIND + '_kontrola.json', {});
+  const PUB = await getJ(KIND + '_opravy.json', {});
+  let local = {}; try { local = JSON.parse(localStorage.getItem(KIND + '_opravy') || '{}'); } catch (e) { }
+  const OPR = Object.assign({}, PUB, local);
+  const ITEMS = new Map(base.map(o => [o.id, o]));
+  for (const id in OPR) if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, OPR[id]));
+  const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
+  const reviewed = id => !!OPR[id];
+  const save = () => { try { localStorage.setItem(KIND + '_opravy', JSON.stringify(OPR)); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
+
+  // vrstvy: skry pôvodné značky/lampy a stromy, nech nezavadzajú
+  const uncheck = id => { const c = document.getElementById(id); if (c && c.checked) { c.checked = false; c.dispatchEvent(new Event('change')); } };
+  uncheck(SIGN ? 'lDz' : 'lLamp'); uncheck('lTree'); uncheck('lBus');
+  const bm = document.getElementById('btnMin'); if (bm && !document.getElementById('panel').classList.contains('min')) bm.click();
+
+  // ---------- kreslenie
+  const root = new THREE.Group(); scene.add(root);
+  const shown = new Map();
+  const RING = new THREE.RingGeometry(0.45, 0.7, 20); RING.rotateX(-Math.PI / 2);
+  const MAT = {}; const mat = c => MAT[c] || (MAT[c] = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.9 }));
+  const colorOf = id => OPR[id] ? (OPR[id].del ? 0x555555 : 0x27c24c) : KON[id] ? 0xff3b30 : 0xffffff;
+  const POLEG = new THREE.CylinderGeometry(0.07, 0.11, 1, 8); POLEG.translate(0, 0.5, 0);
+  const BOX = new THREE.BoxGeometry(1, 1, 1);
+  const POLEM = new THREE.MeshLambertMaterial({ color: 0x55585c }), HEADM = new THREE.MeshLambertMaterial({ color: 0xd8d8c8, emissive: 0x555540 });
+  function lamp(p) {
+    const g = new THREE.Group(), H = Math.min(Math.max(+p.h || 6, 3), 16), arm = +p.l >= 0.3 ? +p.l : 0;
+    const pole = new THREE.Mesh(POLEG, POLEM); pole.scale.y = H; g.add(pole);
+    if (arm) { const b = new THREE.Mesh(BOX, POLEM); b.scale.set(0.07, 0.07, arm); b.position.set(0, H, arm / 2); g.add(b); }
+    const hd = new THREE.Mesh(BOX, HEADM); hd.scale.set(0.24, 0.12, 0.7); hd.position.set(0, H + 0.08, arm + (arm ? 0.2 : 0.1)); g.add(hd);
+    g.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
+    return g;
+  }
+  function make(id) {
+    const p = eff(id), g = new THREE.Group();
+    if (!p.del) g.add(SIGN ? A.makePost(p) : lamp(p));
+    const r = new THREE.Mesh(RING, mat(colorOf(id))); r.renderOrder = 997; r.position.y = 0.2; g.add(r);
+    g.userData.id = id; return g;
+  }
+  function place(g, p) { const h = heightAt(p.x, -p.y); g.position.set(p.x, h === h ? h : 0, -p.y); g.visible = h === h; }
+  function redraw(id) { const o = shown.get(id); if (o) { root.remove(o); shown.delete(id); } const p = eff(id); if (p.x === undefined) return; const g = make(id); place(g, p); root.add(g); shown.set(id, g); }
+  const arrow = new THREE.Group();
+  { const m = mat(0xffd400);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 5), m); b.position.z = 2.5;
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.2, 12), m); c.rotation.x = Math.PI / 2; c.position.z = 5.5;
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.1, 28), m); r.rotation.x = -Math.PI / 2;
+    arrow.add(b, c, r); arrow.traverse(o => o.renderOrder = 999); scene.add(arrow); }
+  const KNOB = 6.4;                 // vzdialenosť otočného gombíka od stĺpika (pri mierke 1)
+  const knobM = new THREE.MeshBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true, opacity: 0.95 });
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), knobM); knob.position.z = KNOB; knob.renderOrder = 1000; arrow.add(knob);
+  // veľkosť šípky podľa vzdialenosti kamery, aby sa dala vždy chytiť
+  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); requestAnimationFrame(fit); })();
+
+  // ---------- výber a poradie
+  let sel = null, mode = '', view = 'top', history = [];
+  const minScore = () => +$('edMin').value;
+  const inQueue = id => { const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
+  function nextId(from) {
+    const p = from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
+    let best = null, bd = Infinity;
+    const worst = $('edOrder').value === 'worst';
+    for (const id of ITEMS.keys()) {
+      if (id === from || !inQueue(id) || history.includes(id) && $('edFilter').value === 'all') continue;
+      const q = eff(id); let d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (worst) d -= (KON[id] ? KON[id].s : 0) * 1e6;
+      if (d < bd) { bd = d; best = id; }
+    }
+    return best;
+  }
+  function camTo() {
+    if (!sel) return; const p = eff(sel); let h = heightAt(p.x, -p.y); if (h !== h) h = controls.target.y;
+    if (view === 'top') { controls.target.set(p.x, h, -p.y); camera.position.set(p.x, h + (SIGN ? 32 : 45), -p.y + 6); }
+    else { const d = SIGN ? 13 : 24, e = SIGN ? 2.2 : 3.5; controls.target.set(p.x, h + (SIGN ? 2.2 : 4), -p.y); camera.position.set(p.x + Math.cos(p.a) * d, h + e + 0.3 + (SIGN ? 0 : 1), -(p.y + Math.sin(p.a) * d)); }
+    controls.update();
+  }
+  function select(id, move) { sel = id; mode = ''; render(); if (move) { camTo(); setTimeout(() => { if (sel === id) camTo(); }, 1200); } }
+  function advance() { const prev = sel; if (prev) history.push(prev); const n = nextId(prev); if (n) select(n, true); else { sel = null; render(); } }
+
+  // ---------- úpravy
+  const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 1000) / 1000;
+  function edit(patch, keepOpen) {
+    if (!sel) return; const p = eff(sel);
+    const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
+    if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
+    Object.assign(o, patch, { ok: 1 }); delete o.del;
+    OPR[sel] = o; save(); redraw(sel); render();
+  }
+  const rotate = deg => sel && edit({ a: r3(eff(sel).a + deg * Math.PI / 180) });
+  function nudge(dx, dy) {           // posun v smere obrazovky (dx doprava, dy dopredu)
+    if (!sel) return; const p = eff(sel), f = new THREE.Vector3(); camera.getWorldDirection(f);
+    let fx = f.x, fy = -f.z; const n = Math.hypot(fx, fy); if (n < 0.05) { fx = 0; fy = 1; } else { fx /= n; fy /= n; }
+    edit({ x: r2(p.x + fx * dy + fy * dx), y: r2(p.y + fy * dy - fx * dx) });
+  }
+  const confirmOk = () => { if (!sel) return; if (!OPR[sel] || OPR[sel].del) edit({}); advance(); };
+  const del = () => { if (!sel) return; if (sel[0] === 'n') { delete OPR[sel]; ITEMS.delete(sel); const g = shown.get(sel); if (g) root.remove(g); shown.delete(sel); save(); sel = null; advance(); return; } OPR[sel] = { del: 1 }; save(); redraw(sel); advance(); };
+  const reset = () => { if (!sel || sel[0] === 'n') return; delete OPR[sel]; if (PUB[sel]) OPR[sel] = PUB[sel]; save(); redraw(sel); render(); };
+  const suggest = () => { const k = sel && KON[sel]; if (k && k.fix) { edit(Object.assign({}, k.fix)); camTo(); } };
+  function latlon(x, y) { const [px, py] = A.merc(x, y), n = 256 * 1048576; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI, px / n * 360 - 180]; }
+  function streetView() {
+    if (!sel) return; const p = eff(sel), d = SIGN ? 10 : 12, fx = p.x + Math.cos(p.a) * d, fy = p.y + Math.sin(p.a) * d;
+    const [la, lo] = latlon(fx, fy), m0 = A.merc(fx, fy), m1 = A.merc(p.x, p.y);
+    const hd = (Math.atan2(m1[0] - m0[0], -(m1[1] - m0[1])) * 180 / Math.PI + 360) % 360;
+    window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)},${lo.toFixed(6)}&heading=${hd.toFixed(0)}&fov=80`, 'sv');
+  }
+  function addAt(pt) {
+    const id = 'n' + Date.now().toString(36), x = r2(pt.x), y = r2(-pt.z);
+    const o = { x, y, a: r3(Math.atan2(-camera.position.z - y, camera.position.x - x)), ok: 1 };
+    if (SIGN) o.k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); else { o.h = 6; o.l = 0; }
+    if (SIGN && !o.k.length) o.k = ['32500'];
+    OPR[id] = o; ITEMS.set(id, Object.assign({ id }, o)); save(); redraw(id); select(id, false);
+  }
+
+  // ---------- panel
+  const box = document.createElement('div');
+  box.id = 'edBox';
+  box.style.cssText = 'position:absolute;right:68px;top:12px;width:330px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.55;z-index:4';
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>${SIGN ? 'Kontrola značiek' : 'Kontrola lámp'}</b><span id="edStat" style="color:var(--muted)"></span><button id="edFold" style="margin-left:auto;padding:2px 8px">▾</button></div>
+<div id="edBody">
+<div>Prechádzať <select id="edFilter"><option value="sus">podozrivé neskontrolované</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
+<div>Závažnosť od <select id="edMin"><option value="1">1 (všetko)</option><option value="2" selected>2</option><option value="3">3 (len vážne)</option></select> <select id="edOrder"><option value="near">po okolí</option><option value="worst">najhoršie prvé</option></select></div>
+<div id="edInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:62px"></div>
+${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px">
+<button id="bOk" class="primary">✓ Správne (Enter)</button><button id="bSkip">Preskočiť (F)</button>
+<button id="bSug">Návrh opravy (A)</button><button id="bBack">← Späť (B)</button>
+<button id="bView">Pohľad (V)</button><button id="bSv">Street View (G)</button>
+<button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
+<button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
+<button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
+<button id="bAdd">+ Pridať (N)</button><button id="bSave">Stiahnuť opravy</button></div>
+<div id="edMode" style="color:var(--accent)"></div>
+<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: šípky = posun, Q/E = otočenie. Žltá šípka = ${SIGN ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
+  document.body.appendChild(box);
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function render() {
+    let total = 0, done = 0, nd = 0;
+    for (const id in KON) if (ITEMS.has(id) && KON[id].s >= minScore()) { total++; if (reviewed(id)) done++; }
+    for (const id in OPR) nd++;
+    $('edStat').textContent = `${done}/${total} · uložených ${nd}`;
+    if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Enter alebo F.'; arrow.visible = false; }
+    else {
+      const p = eff(sel), k = KON[sel];
+      $('edInfo').innerHTML = `<b>${SIGN ? esc((p.k || []).join(' + ')) : 'lampa ' + esc(sel) + (p.h ? ' · ' + (+p.h) + ' m' : '')}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}<br>`
+        + (k ? k.d.map(d => '• ' + esc(d)).join('<br>') + (k.fix ? '<br><span style="color:var(--accent)">má návrh opravy (A)</span>' : '') : '<span style="color:var(--muted)">bez upozornenia</span>');
+      if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
+      arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
+    }
+    $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : '';
+  }
+  const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; camTo(); render(); };
+  const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
+  const setMode = m => { mode = mode === m ? '' : m; render(); };
+  const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => setMode('add'),
+    bSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(OPR)], { type: 'application/json' })); a.download = KIND + '_opravy.json'; a.click(); } };
+  for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
+  $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
+  ['edFilter', 'edMin', 'edOrder'].forEach(id => $(id).onchange = e => { e.target.blur(); history = []; render(); advance(); });
+  if (SIGN) $('edCode').onchange = () => { const k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); if (sel && k.length) edit({ k }); };
+
+  addEventListener('keydown', e => {
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const s = e.shiftKey ? 1 : 0.25;
+    const m = { Enter: confirmOk, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
+      ArrowUp: () => nudge(0, s), ArrowDown: () => nudge(0, -s), ArrowLeft: () => nudge(-s, 0), ArrowRight: () => nudge(s, 0), Escape: () => { mode = ''; render(); } };
+    const f = m[e.code]; if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
+  }, true);
+
+  // ---------- myš: výber, ťahanie, klik na miesto
+  const rc = new THREE.Raycaster(), v = new THREE.Vector3();
+  function hitId(e) {              // najbližší stĺpik na obrazovke (do 18 px od päty) alebo zásah lúčom
+    const r = canvas.getBoundingClientRect(); let best = null, bd = 18;
+    shown.forEach((g, id) => { if (!g.visible) return; v.copy(g.position).project(camera); if (v.z > 1) return; const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY); if (d < bd) { bd = d; best = id; } });
+    if (best) return best;
+    rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+    const h = rc.intersectObjects(root.children, true)[0];
+    if (h) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) return o.userData.id; }
+    return null;
+  }
+  let down = null, drag = null;
+  function toScreen(vec) { const r = canvas.getBoundingClientRect(); v.copy(vec).project(camera); return v.z > 1 ? null : [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top]; }
+  function onKnob(e) {
+    if (!sel || !arrow.visible) return false;
+    const w = knob.getWorldPosition(new THREE.Vector3()), q = toScreen(w);
+    return !!q && Math.hypot(q[0] - e.clientX, q[1] - e.clientY) < 24;
+  }
+  function planeAt(e, y) {         // priesečník lúča myši s vodorovnou rovinou vo výške y
+    const r = canvas.getBoundingClientRect();
+    rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
+    const d = rc.ray.direction, o = rc.ray.origin; if (Math.abs(d.y) < 0.02) return null;
+    const t = (y - o.y) / d.y; return t > 0 ? o.clone().addScaledVector(d, t) : null;
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return; down = { x: e.clientX, y: e.clientY };
+    if (mode) return;
+    if (onKnob(e)) drag = { type: 'rot', id: sel, moved: false };
+    else {
+      const id = hitId(e); if (!id) return;
+      const p = eff(id), g = A.pick(e);
+      // v bočnom pohľade ťahanie za tabuľu (nad pätou) otáča, ťahanie za pätu posúva
+      const base = toScreen(shown.get(id).position), high = view === 'drv' && base && e.clientY < base[1] - 22;
+      drag = { type: high ? 'spin' : 'move', id, moved: false, dx: g ? p.x - g.x : 0, dy: g ? p.y + g.z : 0, a: p.a };
+    }
+    controls.enabled = false; canvas.style.cursor = 'grabbing';
+  }, true);
+  addEventListener('pointermove', e => {
+    if (!drag) { if (e.target === canvas) canvas.style.cursor = mode ? 'crosshair' : onKnob(e) ? 'grab' : hitId(e) ? 'move' : ''; return; }
+    if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
+    if (!drag.moved) { drag.moved = true; sel = drag.id; }
+    const p = eff(sel);
+    if (drag.type === 'rot') {
+      const q = planeAt(e, arrow.position.y); if (!q) return;
+      let a = Math.atan2(-q.z - p.y, q.x - p.x);
+      if (e.shiftKey) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12);
+      edit({ a: r3(a) });
+    } else if (drag.type === 'spin') edit({ a: r3(drag.a + (e.clientX - down.x) * 0.012) });
+    else { const g = A.pick(e); if (g) edit({ x: r2(g.x + drag.dx), y: r2(-g.z + drag.dy) }); }
+  });
+  addEventListener('pointerup', e => {
+    const d = down; down = null;
+    if (drag) { controls.enabled = true; canvas.style.cursor = ''; if (!drag.moved && drag.id !== sel) select(drag.id, false); drag = null; return; }
+    if (!d || !mode || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+    const p = A.pick(e); if (!p) return;
+    if (mode === 'add') { addAt(p); mode = ''; } else { edit({ x: r2(p.x), y: r2(-p.z) }); mode = ''; }
+    render();
+  });
+  canvas.addEventListener('dblclick', e => e.stopImmediatePropagation(), true);
+  canvas.addEventListener('wheel', e => {          // koliesko nad vybraným stĺpikom (alebo Shift) = otáčanie, inak priblíženie
+    if (!sel) return;
+    if (!(e.shiftKey || onKnob(e) || hitId(e) === sel)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); rotate((e.deltaY || e.deltaX) > 0 ? -5 : 5);
+  }, { capture: true, passive: false });
+
+  function refresh() {
+    const cx = controls.target.x, cy = -controls.target.z;
+    window.__orto = true; A.ortUpdate();
+    for (const id of ITEMS.keys()) {
+      const p = eff(id); if (p.x === undefined) continue;
+      const near = Math.hypot(p.x - cx, p.y - cy) < 220 || id === sel, g = shown.get(id);
+      if (near && !g) redraw(id);
+      else if (g && !near) { root.remove(g); shown.delete(id); }
+      else if (g) place(g, p);
+    }
+    if (sel) { const p = eff(sel), h = heightAt(p.x, -p.y); if (h === h) arrow.position.y = h + 0.3; }
+  }
+  setInterval(refresh, 700);
+  window.__ed = { OPR, KON, ITEMS, select, advance, eff, latlon, get sel() { return sel; } };
+  render(); advance(); refresh();
+})();
