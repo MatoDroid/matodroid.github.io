@@ -131,15 +131,15 @@
 <div id="edInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:62px"></div>
 ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px">
-<button id="bOk" class="primary">✓ Správne (Enter)</button><button id="bSkip">Preskočiť (F)</button>
-<button id="bSug">Návrh opravy (A)</button><button id="bBack">← Späť (B)</button>
+<button id="bOk" class="primary">✓ Správne (medzerník)</button><button id="bSkip">Ďalšia (Tab)</button>
+<button id="bSug">Návrh opravy (A)</button><button id="bBack">← Späť (Shift+Tab)</button>
 <button id="bView">Pohľad (V)</button><button id="bSv">Street View (G)</button>
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
 <button id="bAdd">+ Pridať (N)</button><button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div>
-<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: šípky = posun, Q/E = otočenie. Žltá šípka = ${SIGN ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
+<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${SIGN ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -148,7 +148,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
     for (const id in KON) if (ITEMS.has(id) && KON[id].s >= minScore()) { total++; if (reviewed(id)) done++; }
     for (const id in OPR) nd++;
     $('edStat').textContent = `${done}/${total} · uložených ${nd}`;
-    if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Enter alebo F.'; arrow.visible = false; }
+    if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
       const p = eff(sel), k = KON[sel];
       $('edInfo').innerHTML = `<b>${SIGN ? esc((p.k || []).join(' + ')) : 'lampa ' + esc(sel) + (p.h ? ' · ' + (+p.h) + ' m' : '')}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}<br>`
@@ -171,7 +171,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const s = e.shiftKey ? 1 : 0.25;
-    const m = { Enter: confirmOk, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
+    const m = { Enter: confirmOk, Space: confirmOk, Tab: e.shiftKey ? back : advance, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
       ArrowUp: () => nudge(0, s), ArrowDown: () => nudge(0, -s), ArrowLeft: () => nudge(-s, 0), ArrowRight: () => nudge(s, 0), Escape: () => { mode = ''; render(); } };
     const f = m[e.code]; if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
   }, true);
