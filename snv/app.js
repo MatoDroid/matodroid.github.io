@@ -999,10 +999,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     for (let i = items.length - 1; i >= 0; i--) {             // zdola nahor (p.k je zhora nadol)
       const m = items[i], f = new THREE.Mesh(DZPLANE, m.front), b = new THREE.Mesh(DZPLANE, m.back);
       f.scale.set(m.w, m.h, 1); b.scale.set(m.w, m.h, 1);
-      f.position.set(0, y + m.h / 2, 0.045); b.position.set(0, y + m.h / 2, 0.04); b.rotation.y = Math.PI;
+      const off = p.lp ? 0.12 : 0;                            // na stĺpe lampy: tabuľa pred stĺpom, bez vlastného stĺpika
+      f.position.set(0, y + m.h / 2, off + 0.045); b.position.set(0, y + m.h / 2, off + 0.04); b.rotation.y = Math.PI;
       g.add(f, b); y += m.h + 0.06;
     }
-    const pole = new THREE.Mesh(DZPOLE, DZPOLEMAT); pole.scale.y = y - 0.02; g.add(pole);
+    if (!p.lp) { const pole = new THREE.Mesh(DZPOLE, DZPOLEMAT); pole.scale.y = y - 0.02; g.add(pole); }
     g.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
     return g;
   }

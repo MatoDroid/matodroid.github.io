@@ -17,11 +17,13 @@
     const pub = await getJ(kind + '_opravy.json', {});
     let local = {}; try { local = JSON.parse(localStorage.getItem(kind + '_opravy') || '{}'); } catch (e) { }
     base.forEach(o => { ITEMS.set(o.id, o); KOF.set(o.id, kind); });
+    if (kind === 'lampy') for (const id in local) { const q = pub[id], l = local[id]; if (q && q.s && !l.s && !l.del && l.x === q.x && l.y === q.y) delete local[id]; }
     const all = Object.assign({}, pub, local);
     for (const id in all) { KOF.set(id, kind); if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, all[id])); }
     Object.assign(OPR, all); Object.assign(PUB, pub);
   }
   const isSign = id => KOF.get(id) === 'znacky';
+  const LAMPB = HAS_S && !HAS_L ? (await getJ('lampy_body.json', [])).filter(b => !b.off) : [];   // na pripínanie značiek v ?znacky
   const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
   const oprOf = kind => Object.fromEntries(Object.entries(OPR).filter(([id]) => KOF.get(id) === kind));
   const save = () => { try { for (const k of KINDS) localStorage.setItem(k + '_opravy', JSON.stringify(oprOf(k))); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
@@ -105,6 +107,7 @@
   function edit(patch, keepOpen) {
     if (!sel) return; const p = eff(sel), SIGN = isSign(sel);
     const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
+    if (SIGN && p.lp !== undefined) o.lp = 'x' in patch && !('lp' in patch) ? '' : p.lp;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
     if (!SIGN && (OPR[sel] && OPR[sel].s || 'a' in patch || !Object.keys(patch).length)) o.s = 1;
@@ -112,6 +115,8 @@
     if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
       const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
     }
+    if (!SIGN && HAS_S && 'x' in patch) { const on = new Set(p.g ? mates(p) : [sel]);      // pripnuté značky idú so stĺpom
+      for (const id of ITEMS.keys()) if (isSign(id) && on.has(eff(id).lp) && !(OPR[id] && OPR[id].del)) { const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, k: q.k, lp: q.lp, ok: 1 }; redraw(id); } }
     save(); render();
   }
   const rotate = deg => sel && edit({ a: r3(eff(sel).a + deg * Math.PI / 180) });
@@ -132,6 +137,21 @@
     window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)},${lo.toFixed(6)}&heading=${hd.toFixed(0)}&fov=80`, 'sv');
   }
   let addKind = HAS_L ? 'lampy' : 'znacky';
+  // ---------- pripnutie značky na stĺp lampy
+  const lampList = () => HAS_L ? [...ITEMS.keys()].filter(id => !isSign(id) && !(OPR[id] && OPR[id].del)).map(eff).filter(q => q.x !== undefined && !q.off) : LAMPB;
+  function pinAt(e) {                // lampa s pätou najbližšie ku kliknutiu (do 30 px alebo 2,5 m po zemi)
+    const r = canvas.getBoundingClientRect(), g = A.pick(e), list = lampList(); let best = null, bd = Infinity;
+    for (const q of list) {
+      if (g && Math.hypot(q.x - g.x, q.y + g.z) > 60) continue;
+      const h = heightAt(q.x, -q.y); v.set(q.x, h === h ? h : 0, -q.y).project(camera); if (v.z > 1) continue;
+      let d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY) / 30;
+      if (g) d = Math.min(d, Math.hypot(q.x - g.x, q.y + g.z) / 2.5);
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (!best || bd > 1) return false;
+    edit({ x: best.x, y: best.y, lp: best.id }); return true;
+  }
+  const pin = () => { if (!sel || !isSign(sel)) return; if (eff(sel).lp) edit({ lp: '' }); else setMode('pin'); };
   function addAt(pt) {
     const id = 'n' + Date.now().toString(36), x = r2(pt.x), y = r2(-pt.z), SIGN = addKind === 'znacky';
     KOF.set(id, addKind);
@@ -159,7 +179,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
-<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
+${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div>
 <div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
@@ -180,14 +200,18 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
       if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
       arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
     }
-    if (HAS_S) $('edCodeRow').style.display = !sel || isSign(sel) ? '' : 'none';
-    $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : '';
+    if (HAS_S) { $('edCodeRow').style.display = !sel || isSign(sel) ? '' : 'none';
+      $('bPin').style.display = sel && isSign(sel) ? '' : 'none';
+      $('bPin').textContent = sel && eff(sel).lp ? 'Odpojiť od lampy (P)' : 'Pripnúť na lampu (P)'; }
+    $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
   }
   const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
   const setMode = m => { mode = mode === m ? '' : m; render(); };
   const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
-    bSave: () => KINDS.forEach((k, i) => { const o = oprOf(k); if (BOTH && !Object.keys(o).length) return; setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: 'application/json' })); a.download = k + '_opravy.json'; a.click(); }, i * 600); }) };
+    bSave: () => { const data = BOTH ? { znacky: oprOf('znacky'), lampy: oprOf('lampy') } : oprOf(KINDS[0]);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = BOTH ? 'opravy.json' : KINDS[0] + '_opravy.json'; a.click(); } };
+  if (HAS_S) acts.bPin = pin;
   if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
@@ -197,7 +221,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const s = e.shiftKey ? 1 : 0.25;
-    const m = { Enter: confirmOk, Space: confirmOk, Tab: e.shiftKey ? back : advance, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
+    const m = { Enter: confirmOk, Space: confirmOk, Tab: e.shiftKey ? back : advance, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyP: pin, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
       ArrowUp: () => nudge(0, s), ArrowDown: () => nudge(0, -s), ArrowLeft: () => nudge(-s, 0), ArrowRight: () => nudge(s, 0), Escape: () => { mode = ''; render(); } };
     const f = m[e.code]; if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
   }, true);
@@ -205,9 +229,12 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
   // ---------- myš: výber, ťahanie, klik na miesto
   const rc = new THREE.Raycaster(), v = new THREE.Vector3();
   function hitId(e) {              // najbližší stĺpik na obrazovke (do 18 px od päty) alebo zásah lúčom
-    const r = canvas.getBoundingClientRect(); let best = null, bd = 18;
-    shown.forEach((g, id) => { if (!g.visible) return; v.copy(g.position).project(camera); if (v.z > 1) return; const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY); if (d < bd) { bd = d; best = id; } });
-    if (best) return best;
+    const r = canvas.getBoundingClientRect(), kind = BOTH ? $('edKind').value : '', hit = [];
+    shown.forEach((g, id) => { if (!g.visible || kind && KOF.get(id) !== kind) return; v.copy(g.position).project(camera); if (v.z > 1) return; const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY); if (d < 18) hit.push([d, id]); });
+    if (hit.length) {            // keď sa prekrývajú: vybraná položka, potom značka (na lampu sa dostaneš cez Typ = len lampy)
+      hit.sort((p, q) => p[0] - q[0]); const tie = hit.filter(q => q[0] - hit[0][0] < 3).map(q => q[1]);
+      return tie.includes(sel) ? sel : tie.find(isSign) || tie[0];
+    }
     rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
     const h = rc.intersectObjects(root.children, true)[0];
     if (h) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) return o.userData.id; }
@@ -257,7 +284,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
     if (drag) { controls.enabled = true; canvas.style.cursor = ''; if (!drag.moved && drag.id !== sel) select(drag.id, false); drag = null; return; }
     if (!d || !mode || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
     const p = A.pick(e); if (!p) return;
-    if (mode === 'add') { addAt(p); mode = ''; } else { edit({ x: r2(p.x), y: r2(-p.z) }); mode = ''; }
+    if (mode === 'pin') { if (pinAt(e)) mode = ''; } else if (mode === 'add') { addAt(p); mode = ''; } else { edit({ x: r2(p.x), y: r2(-p.z) }); mode = ''; }
     render();
   });
   canvas.addEventListener('dblclick', e => e.stopImmediatePropagation(), true);
