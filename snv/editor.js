@@ -16,7 +16,9 @@
   const ITEMS = new Map(base.map(o => [o.id, o]));
   for (const id in OPR) if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, OPR[id]));
   const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
-  const reviewed = id => !!OPR[id];
+  // ?lampy&sada: kalibračná sada (lampy_sada.json) - ramená po poradí, "hotové" = natočené alebo potvrdené (príznak s)
+  const SADA = !SIGN && /[?&]sada/i.test(location.search) ? (await getJ('lampy_sada.json', [])).filter(id => ITEMS.has(id)) : null;
+  const reviewed = id => !!OPR[id] && (!SADA || !!OPR[id].s || !!OPR[id].del);
   const save = () => { try { localStorage.setItem(KIND + '_opravy', JSON.stringify(OPR)); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
 
   // vrstvy: skry pôvodné značky/lampy a stromy, nech nezavadzajú
@@ -29,7 +31,7 @@
   const shown = new Map();
   const RING = new THREE.RingGeometry(0.45, 0.7, 20); RING.rotateX(-Math.PI / 2);
   const MAT = {}; const mat = c => MAT[c] || (MAT[c] = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.9 }));
-  const colorOf = id => OPR[id] ? (OPR[id].del ? 0x555555 : 0x27c24c) : KON[id] ? 0xff3b30 : 0xffffff;
+  const colorOf = id => reviewed(id) ? (OPR[id].del ? 0x555555 : 0x27c24c) : (SADA ? SADA.includes(id) : KON[id]) ? 0xff3b30 : 0xffffff;
   const POLEG = new THREE.CylinderGeometry(0.07, 0.11, 1, 8); POLEG.translate(0, 0.5, 0);
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const POLEM = new THREE.MeshLambertMaterial({ color: 0x55585c }), HEADM = new THREE.MeshLambertMaterial({ color: 0xd8d8c8, emissive: 0x555540 });
@@ -66,6 +68,7 @@
   const minScore = () => +$('edMin').value;
   const inQueue = id => { const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
   function nextId(from) {
+    if (SADA) { const i = SADA.indexOf(from); for (let n = 1; n <= SADA.length; n++) { const id = SADA[(i + n) % SADA.length]; if (id !== from && !reviewed(id)) return id; } return null; }
     const p = from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
     let best = null, bd = Infinity;
     const worst = $('edOrder').value === 'worst';
@@ -94,6 +97,7 @@
     const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
+    if (!SIGN && (OPR[sel] && OPR[sel].s || 'a' in patch || !Object.keys(patch).length)) o.s = 1;
     OPR[sel] = o; redraw(sel);
     if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
       const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
@@ -106,7 +110,7 @@
     let fx = f.x, fy = -f.z; const n = Math.hypot(fx, fy); if (n < 0.05) { fx = 0; fy = 1; } else { fx /= n; fy /= n; }
     edit({ x: r2(p.x + fx * dy + fy * dx), y: r2(p.y + fy * dy - fx * dx) });
   }
-  const confirmOk = () => { if (!sel) return; if (!OPR[sel] || OPR[sel].del) edit({}); advance(); };
+  const confirmOk = () => { if (!sel) return; if (!reviewed(sel) || OPR[sel].del) edit({}); advance(); };
   const del = () => { if (!sel) return; if (sel[0] === 'n') { delete OPR[sel]; ITEMS.delete(sel); const g = shown.get(sel); if (g) root.remove(g); shown.delete(sel); save(); sel = null; advance(); return; } OPR[sel] = { del: 1 }; save(); redraw(sel); advance(); };
   const reset = () => { if (!sel || sel[0] === 'n') return; delete OPR[sel]; if (PUB[sel]) OPR[sel] = PUB[sel]; save(); redraw(sel); render(); };
   const suggest = () => { const k = sel && KON[sel]; if (k && k.fix) { edit(Object.assign({}, k.fix)); camTo(); } };
@@ -152,7 +156,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
     let total = 0, done = 0, nd = 0;
     for (const id in KON) if (ITEMS.has(id) && KON[id].s >= minScore()) { total++; if (reviewed(id)) done++; }
     for (const id in OPR) nd++;
-    $('edStat').textContent = `${done}/${total} · uložených ${nd}`;
+    $('edStat').textContent = SADA ? `sada: ${SADA.filter(reviewed).length}/${SADA.length} hotových` : `${done}/${total} · uložených ${nd}`;
     if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
       const p = eff(sel), k = KON[sel];
@@ -262,5 +266,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
   }
   setInterval(refresh, 700);
   window.__ed = { OPR, KON, ITEMS, select, advance, eff, latlon, get sel() { return sel; } };
+  if (SADA) { $('edFilter').parentElement.style.display = 'none'; $('edMin').parentElement.style.display = 'none';
+    $('edInfo').insertAdjacentHTML('beforebegin', '<div style="color:var(--accent);margin-top:6px">Kalibračná sada: 1. ak stĺp stojí inde, potiahni ho na správne miesto · 2. žltým gombíkom natoč rameno podľa skutočnosti (G = Street View) · 3. medzerník. Ak rameno neexistuje: Del.</div>'); }
   render(); advance(); refresh();
 })();
