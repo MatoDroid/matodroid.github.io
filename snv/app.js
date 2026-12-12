@@ -898,13 +898,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     box(2, 36); x.fillStyle = '#f2f1ec'; x.fill(); box(16, 26); x.strokeStyle = '#1d1d1b'; x.lineWidth = 11; x.stroke();
     x.strokeStyle = '#1d1d1b'; x.lineCap = 'butt';
     x.lineWidth = S * 0.075; side.forEach(a => { x.beginPath(); x.moveTo(...end(a, S * 0.17)); x.lineTo(...end(a, R)); x.stroke(); });
+    if (main.length === 1) { x.lineWidth = S * 0.15; x.beginPath(); x.moveTo(m, m); x.lineTo(...end(main[0], R)); x.stroke(); }
     if (main.length === 2) { x.lineWidth = S * 0.15; x.beginPath(); x.moveTo(...end(main[0], R)); x.arcTo(m, m, ...end(main[1], R), S * 0.17); x.lineTo(...end(main[1], R)); x.stroke(); }
     return cv;
   }
   function dzMaterial(spec) {
     if (DZ.mat[spec]) return DZ.mat[spec];
     const bar = spec.indexOf('|'), c = bar < 0 ? spec : spec.slice(0, bar), txt = bar < 0 ? '' : spec.slice(bar + 1);
-    if (c === '51000' && /^\d+\+\d+/.test(txt)) {
+    if (c === '51000' && /^[\d+]*\/[\d+]*$|^\d+\+\d+/.test(txt)) {
       const tex = new THREE.CanvasTexture(dz510(txt)); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
       return DZ.mat[spec] = { w: 0.5, h: 0.5, front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094 }) };
     }

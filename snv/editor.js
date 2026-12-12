@@ -18,6 +18,14 @@
     let local = {}; try { local = JSON.parse(localStorage.getItem(kind + '_opravy') || '{}'); } catch (e) { }
     base.forEach(o => { ITEMS.set(o.id, o); KOF.set(o.id, kind); });
     if (kind === 'lampy') for (const id in local) { const q = pub[id], l = local[id]; if (q && q.s && !l.s && !l.del && l.x === q.x && l.y === q.y) delete local[id]; }
+    // novšie zverejnená oprava prekryje staršiu kópiu v prehliadači (pôvodné ostanú v *_opravy_zaloha)
+    if (Object.keys(pub).length) try {
+      const seen = JSON.parse(localStorage.getItem(kind + '_pub') || 'null');
+      const old = Object.keys(local).filter(id => pub[id] && (!seen || JSON.stringify(pub[id]) !== JSON.stringify(seen[id])));
+      if (old.some(id => JSON.stringify(pub[id]) !== JSON.stringify(local[id]))) localStorage.setItem(kind + '_opravy_zaloha', JSON.stringify(local));
+      for (const id of old) delete local[id];
+      localStorage.setItem(kind + '_pub', JSON.stringify(pub));
+    } catch (e) { }
     const all = Object.assign({}, pub, local);
     for (const id in all) { KOF.set(id, kind); if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, all[id])); }
     Object.assign(OPR, all); Object.assign(PUB, pub);
@@ -174,6 +182,17 @@
     if (new Set(sn).size < sn.length) sn = exact.map(d => Math.round(d / 15) * 15 % 360);
     return pair.map(i => sn[i]).join('+') + '/' + sn.filter((d, i) => !pair.includes(i)).join('+');
   }
+  function plateClick(e) {                         // ručná úprava tabule, nezávislá od križovatky v mape
+    const r = e.currentTarget.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = r.top + r.height / 2 - e.clientY;
+    const d = (Math.round(Math.atan2(dy, dx) * 4 / Math.PI) * 45 + 360) % 360, p = eff(sel);
+    const cur = (p.k.find(c => c.startsWith('51000')) || '').split('|')[1] || '';
+    let [main, side] = (cur.includes('/') ? cur : '/').split('/').map(s => s.split('+').filter(Boolean).map(Number));
+    const near = a => Math.abs(((a - d) % 360 + 540) % 360 - 180) < 23;
+    if (main.some(near)) main = main.filter(a => !near(a));
+    else if (side.some(near)) { side = side.filter(a => !near(a)); main.push(d); if (main.length > 2) side.push(main.shift()); }
+    else side.push(d);
+    edit({ k: p.k.map(c => c.split('|')[0] === '51000' ? '51000|' + main.join('+') + '/' + side.join('+') : c) });
+  }
   function setShape(pair) { const p = eff(sel); edit({ k: p.k.map(c => c.split('|')[0] === '51000' ? '51000|' + shape(p, pair) : c) }); }
   function mainMode() {
     if (!has510(sel)) return;
@@ -266,7 +285,8 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
     if (HAS_S) {
       $('bMain').style.display = has510(sel) ? '' : 'none';
       const spec = has510(sel) && (eff(sel).k.find(c => c.startsWith('51000')) || ''), pv = $('edPrev'); pv.innerHTML = '';
-      if (spec) { const src = A.dzMaterial(spec).front.map.image; if (src && src.width) { const c = document.createElement('canvas'); c.width = c.height = 110; c.style.cssText = 'position:static;display:block;width:110px;height:110px;margin:0 auto'; c.getContext('2d').drawImage(src, 0, 0, 110, 110); pv.style.marginTop = '6px'; pv.appendChild(c); } }
+      if (spec) { const src = A.dzMaterial(spec).front.map.image; if (src && src.width) { const c = document.createElement('canvas'); c.width = c.height = 320; c.style.cssText = 'position:static;display:block;width:160px;height:160px;margin:0 auto;cursor:pointer'; c.getContext('2d').drawImage(src, 0, 0, 320, 320); c.onclick = plateClick; pv.style.marginTop = '6px'; pv.appendChild(c);
+        const t = document.createElement('div'); t.style.cssText = 'color:var(--muted);text-align:center'; t.textContent = 'klik do tabule v smere ramena: nič → vedľajšia → hlavná'; pv.appendChild(t); } }
     }
     $('edMode').textContent = mode === 'main' ? 'klikni na dve ramená hlavnej cesty, H = hotovo (iná križovatka = klikni na jej modrý krúžok)' : mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
   }
