@@ -157,6 +157,10 @@
   }
   function drawArms() {
     armsG.clear(); if (mode !== 'main' || !jn) return;
+    const s = eff(sel);                        // ostatné križovatky v okolí značky: modrý krúžok, klikom sa na ne prepne
+    for (const j of KRI.j) if (j !== jn && Math.hypot(j[0] - s.x, j[1] - s.y) < 70) {
+      const h = heightAt(j[0], -j[1]), r = new THREE.Mesh(RING, mat(0x2f9bff)); r.scale.set(3, 1, 3); r.position.set(j[0], (h === h ? h : controls.target.y) + 0.6, -j[1]); r.renderOrder = 999; armsG.add(r);
+    }
     jn[2].forEach((deg, i) => {
       const on = pick2.includes(i), a = rad(deg), h0 = heightAt(jn[0], -jn[1]), x = jn[0] + Math.cos(a) * 7, y = jn[1] + Math.sin(a) * 7;
       const m = new THREE.Mesh(new THREE.BoxGeometry(on ? 1.6 : 0.7, 0.05, 14), mat(on ? 0xffd400 : 0xffffff));
@@ -185,7 +189,9 @@
   function mainClick(e) {
     const g = A.pick(e); if (!g) return;
     const x = g.x, y = -g.z, d = jn ? Math.hypot(x - jn[0], y - jn[1]) : 1e9;
-    if (d > 20) { const j = nearJn(x, y); if (j && j !== jn) { jn = j; pick2 = []; drawArms(); render(); } return; }
+    const other = KRI.j.filter(j => j !== jn).map(j => [Math.hypot(x - j[0], y - j[1]), j]).sort((a, b) => a[0] - b[0])[0];
+    if (other && other[0] < d && (other[0] < 4 || d > 20)) { jn = other[1]; pick2 = []; drawArms(); render(); return; }
+    if (d > 20) return;
     const a = Math.atan2(y - jn[1], x - jn[0]), i = jn[2].reduce((b, q, k) => diff(rad(q), a) < diff(rad(jn[2][b]), a) ? k : b, 0);
     if (pick2.length !== 1) pick2 = [i]; else if (pick2[0] !== i) pick2.push(i);
     if (pick2.length === 2) setShape(pick2);
@@ -262,7 +268,7 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
       const spec = has510(sel) && (eff(sel).k.find(c => c.startsWith('51000')) || ''), pv = $('edPrev'); pv.innerHTML = '';
       if (spec) { const src = A.dzMaterial(spec).front.map.image; if (src && src.width) { const c = document.createElement('canvas'); c.width = c.height = 110; c.style.cssText = 'position:static;display:block;width:110px;height:110px;margin:0 auto'; c.getContext('2d').drawImage(src, 0, 0, 110, 110); pv.style.marginTop = '6px'; pv.appendChild(c); } }
     }
-    $('edMode').textContent = mode === 'main' ? 'klikni na dve ramená hlavnej cesty (iná križovatka = klikni na ňu), H = hotovo' : mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
+    $('edMode').textContent = mode === 'main' ? 'klikni na dve ramená hlavnej cesty, H = hotovo (iná križovatka = klikni na jej modrý krúžok)' : mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
   }
   const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };

@@ -990,15 +990,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#00703c'; x.fillRect(8, 8, W - 16, H - 16);
       x.fillStyle = '#fff'; x.fillRect(W * 0.46, H * 0.4, W * 0.08, H * 0.45); arrowPath(x, 1, [[W / 2, H * 0.15], [W * 0.4, H * 0.42], [W * 0.6, H * 0.42]]);
       for (let k2 = 0; k2 < 2; k2++) { x.fillRect(W * 0.1, H * (0.3 + k2 * 0.25), W * 0.25, H * 0.08); x.fillRect(W * 0.65, H * (0.3 + k2 * 0.25), W * 0.25, H * 0.08); }
-    } else if (k === 'lanes') {      // C25 radenie do jazdných pruhov: biele šípky pre každý pruh
-      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = BLU; x.fillRect(10, 10, W - 20, H - 20);
-      x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = 16; x.lineCap = 'butt';
-      [W * 0.25, W * 0.5, W * 0.75].forEach((cx, i) => {
-        x.beginPath(); x.moveTo(cx, H - 30); x.lineTo(cx, H * 0.4); const ex = cx + (i - 1) * W * 0.07; x.lineTo(ex, H * 0.25); x.stroke();
-        const dx = ex - cx, dy = H * 0.25 - H * 0.4, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
-        poly([[ex + ux * 34, H * 0.25 + uy * 34], [ex - uy * 22, H * 0.25 + ux * 22], [ex + uy * 22, H * 0.25 - ux * 22]]); x.fill();
+    } else if (k === 'lanes') {      // 453 radenie do jazdných pruhov: biela tabuľa, čierne šípky; pruhy v k "45300|L+S+SR" (L vľavo, S rovno, R vpravo)
+      x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.strokeStyle = '#111'; x.lineWidth = 8; x.strokeRect(6, 6, W - 12, H - 12);
+      const lanes = (/^[LSR]+(\+[LSR]+)*$/.test(txt) ? txt : 'L+S+R').split('+'), n = lanes.length, step = W * 0.69 / Math.max(n, 2);
+      x.fillStyle = '#111'; x.lineWidth = n > 3 ? 11 : 15; x.lineCap = 'butt';
+      const head = (ex, ey, ux, uy) => { poly([[ex + ux * 32, ey + uy * 32], [ex - uy * 20, ey + ux * 20], [ex + uy * 20, ey - ux * 20]]); x.fill(); };
+      lanes.forEach((l, i) => {
+        const cx = W / 2 + (i - (n - 1) / 2) * step + (l === 'SR' ? -10 : l === 'SL' ? 10 : 0);
+        x.beginPath(); x.moveTo(cx, H - 28); x.lineTo(cx, l.indexOf('S') < 0 ? H * 0.55 : H * 0.28); x.stroke();
+        if (l.indexOf('S') >= 0) head(cx, H * 0.28, 0, -1);
+        for (const [d, ch] of [[-1, 'L'], [1, 'R']]) if (l.indexOf(ch) >= 0) {
+          const ex = cx + d * 24, ey = H * 0.36; x.beginPath(); x.moveTo(cx, H * 0.6); x.quadraticCurveTo(cx, H * 0.44, ex, ey); x.stroke();
+          head(ex, ey, d * 0.83, -0.56);
+        }
       });
-      x.fillRect(W * 0.375 - 3, H * 0.45, 6, H * 0.5); x.fillRect(W * 0.625 - 3, H * 0.45, 6, H * 0.5);
     } else {          // modrá štvorcová (informatívna)
       x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = BLU; x.fillRect(10, 10, W - 20, H - 20);
       if (c === '32500') { poly([[W / 2, 34], [W - 34, H - 40], [34, H - 40]]); x.fillStyle = '#fff'; x.fill(); x.fillStyle = '#111'; for (let k2 = 0; k2 < 4; k2++) x.fillRect(64 + k2 * 34, H - 74, 18, 26); x.save(); x.translate(W * 0.18, H * 0.06); x.scale(0.64, 0.64); dzSymbol(x, '22000', S, '#111'); x.restore(); }
@@ -1006,7 +1011,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       else dzSymbol(x, c, S, '#fff');
     }
     const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
-    return DZ.mat[c] = {
+    return DZ.mat[spec] = {
       w, h,
       front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.FrontSide }),
       back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094, side: THREE.FrontSide }),
