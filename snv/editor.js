@@ -27,8 +27,8 @@
   const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
   const oprOf = kind => Object.fromEntries(Object.entries(OPR).filter(([id]) => KOF.get(id) === kind));
   const save = () => { try { for (const k of KINDS) localStorage.setItem(k + '_opravy', JSON.stringify(oprOf(k))); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
-  // ?lampy&sada: kalibračná sada (lampy_sada.json) - ramená po poradí, "hotové" = natočené alebo potvrdené (príznak s)
-  const SADA = HAS_L && !HAS_S && /[?&]sada/i.test(location.search) ? (await getJ('lampy_sada.json', [])).filter(id => ITEMS.has(id)) : null;
+  // ?lampy&sada / ?znacky&sada: kalibračná sada (*_sada.json) - položky po poradí, "hotové" = natočené alebo potvrdené (príznak s)
+  const SADA = !BOTH && /[?&]sada/i.test(location.search) ? (await getJ(KINDS[0] + '_sada.json', [])).filter(id => ITEMS.has(id)) : null;
   const reviewed = id => !!OPR[id] && (!SADA || !!OPR[id].s || !!OPR[id].del);
 
   // vrstvy: skry pôvodné značky/lampy a stromy, nech nezavadzajú
@@ -110,7 +110,7 @@
     if (SIGN && p.lp !== undefined) o.lp = 'x' in patch && !('lp' in patch) ? '' : p.lp;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
-    if (!SIGN && (OPR[sel] && OPR[sel].s || 'a' in patch || !Object.keys(patch).length)) o.s = 1;
+    if ((!SIGN || SADA) && (OPR[sel] && OPR[sel].s || 'a' in patch || !Object.keys(patch).length)) o.s = 1;
     OPR[sel] = o; redraw(sel);
     if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
       const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
@@ -309,6 +309,8 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
   setInterval(refresh, 700);
   window.__ed = { OPR, KON, ITEMS, select, advance, eff, latlon, get sel() { return sel; } };
   if (SADA) { $('edFilter').parentElement.style.display = 'none'; $('edMin').parentElement.style.display = 'none';
-    $('edInfo').insertAdjacentHTML('beforebegin', '<div style="color:var(--accent);margin-top:6px">Kalibračná sada: 1. ak stĺp stojí inde, potiahni ho na správne miesto · 2. žltým gombíkom natoč rameno podľa skutočnosti (G = Street View) · 3. medzerník. Ak rameno neexistuje: Del.</div>'); }
+    $('edInfo').insertAdjacentHTML('beforebegin', '<div style="color:var(--accent);margin-top:6px">' + (HAS_S
+      ? 'Kalibračná sada značiek: 1. ak stĺpik stojí inde, potiahni ho · 2. žltým gombíkom natoč značku tak, aby šípka mierila tam, odkiaľ ju vidí vodič (G = Street View) · 3. medzerník (aj keď sedí). Ak značka neexistuje: Del.'
+      : 'Kalibračná sada: 1. ak stĺp stojí inde, potiahni ho na správne miesto · 2. žltým gombíkom natoč rameno podľa skutočnosti (G = Street View) · 3. medzerník. Ak rameno neexistuje: Del.') + '</div>'); }
   render(); advance(); refresh();
 })();
