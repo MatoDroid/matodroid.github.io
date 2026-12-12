@@ -24,7 +24,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261207g';
+  const GLB_VER = '20261212a';
   let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();

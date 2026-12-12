@@ -88,12 +88,17 @@
 
   // ---------- úpravy
   const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 1000) / 1000;
+  const mates = p => [...ITEMS.values()].filter(q => q.g === p.g).map(q => q.id);
   function edit(patch, keepOpen) {
     if (!sel) return; const p = eff(sel);
     const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
-    OPR[sel] = o; save(); redraw(sel); render();
+    OPR[sel] = o; redraw(sel);
+    if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
+      const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
+    }
+    save(); render();
   }
   const rotate = deg => sel && edit({ a: r3(eff(sel).a + deg * Math.PI / 180) });
   function nudge(dx, dy) {           // posun v smere obrazovky (dx doprava, dy dopredu)
@@ -151,7 +156,9 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
     if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
       const p = eff(sel), k = KON[sel];
-      $('edInfo').innerHTML = `<b>${SIGN ? esc((p.k || []).join(' + ')) : 'lampa ' + esc(sel) + (p.h ? ' · ' + (+p.h) + ' m' : '')}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}<br>`
+      const title = SIGN ? esc((p.k || []).join(' + ')) : p.c != null ? 'číslo ' + esc(p.c) + (p.n ? ' (' + p.k + '/' + p.n + ')' : '') + (p.h ? ' · ' + (+p.h) + ' m' : '') : 'nová lampa' + (p.h ? ' · ' + (+p.h) + ' m' : '');
+      const sub = SIGN || p.c == null ? '' : `<br>${esc(p.ul || '')}${p.rvo ? ' · RVO ' + esc(p.rvo) : ''}${p.rot ? ' · natočenie ' + (p.rot > 0 ? '+' : '') + p.rot + '°' : ''} <span style="color:var(--muted);font-size:10px">${esc(sel)}</span>`;
+      $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}<br>`
         + (k ? k.d.map(d => '• ' + esc(d)).join('<br>') + (k.fix ? '<br><span style="color:var(--accent)">má návrh opravy (A)</span>' : '') : '<span style="color:var(--muted)">bez upozornenia</span>');
       if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
       arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
