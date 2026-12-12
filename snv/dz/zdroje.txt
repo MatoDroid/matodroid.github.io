@@ -1,0 +1,78 @@
+Obrázky dopravných značiek: Ministerstvo dopravy a výstavby SR (vzory podľa vyhlášky 30/2020 Z. z.), voľné dielo (PD Slovak public), stiahnuté z commons.wikimedia.org 12. 12. 2026.
+
+11010.png  <-  File:110-10 Zákruta (vľavo).svg
+11020.png  <-  File:110-20 Zákruta (vpravo).svg
+11110.png  <-  File:111-10 Dvojitá zákruta (prvá vľavo).svg
+11120.png  <-  File:111-20 Dvojitá zákruta (prvá vpravo).svg
+11430.png  <-  File:114-30 Zúžená vozovka (z oboch strán).svg
+11500.png  <-  File:115 Nerovnosť vozovky.svg
+11600.png  <-  File:116 Nebezpečná krajnica.svg
+12000.png  <-  File:120 Nebezpečenstvo šmyku.svg
+12500.png  <-  File:125-10 Padnuté kamene (z pravej strany).svg
+13200.png  <-  File:132 Obojsmerná premávka.svg
+13500.png  <-  File:135 Svetelné signály.svg
+14000.png  <-  File:140-10 Chodci (umiestnenie vpravo).svg
+14100.png  <-  File:141-10 Deti (umiestnenie vpravo).svg
+14200.png  <-  File:142-10 Priechod pre chodcov (výstražná značka; umiestnenie vpravo).svg
+14300.png  <-  File:143 Cyklisti.svg
+14500.png  <-  File:145-10 Zver (umiestnenie vpravo).svg
+15100.png  <-  File:151 Priecestie.svg
+15210.png  <-  File:152-10 Návesť pred priecestím (3-pruhová, umiestnenie vpravo).svg
+15211.png  <-  File:152-11 Návesť pred priecestím (2-pruhová, umiestnenie vpravo).svg
+15212.png  <-  File:152-12 Návesť pred priecestím (1-pruhová, umiestnenie vpravo).svg
+15220.png  <-  File:152-20 Návesť pred priecestím (3-pruhová, umiestnenie vľavo).svg
+15221.png  <-  File:152-21 Návesť pred priecestím (2-pruhová, umiestnenie vľavo).svg
+15222.png  <-  File:152-22 Návesť pred priecestím (1-pruhová, umiestnenie vľavo).svg
+15300.png  <-  File:153-50 Výstražný kríž (vedľa vozovky).svg
+20100.png  <-  File:201 Daj prednosť v jazde!.svg
+20200.png  <-  File:202 Stoj, daj prednosť v jazde!.svg
+20300.png  <-  File:203 Prednosť protiidúcich vozidiel.svg
+21030.png  <-  File:210-30 Prikázaný smer jazdy (priamo).svg
+21031.png  <-  File:210-31 Prikázaný smer jazdy (priamo alebo vľavo).svg
+21032.png  <-  File:210-32 Prikázaný smer jazdy (priamo alebo vpravo).svg
+21110.png  <-  File:211-10 Prikázaný smer odbočenia (tu vľavo).svg
+21120.png  <-  File:211-20 Prikázaný smer odbočenia (tu vpravo).svg
+21220.png  <-  File:212-20 Prikázaný smer obchádzania (vpravo).svg
+21300.png  <-  File:213 Kruhový objazd.svg
+21510.png  <-  File:215-10 Zákaz odbočenia (vľavo).svg
+21520.png  <-  File:215-20 Zákaz odbočenia (vpravo).svg
+22000.png  <-  File:220 Cestička pre chodcov.svg
+22100.png  <-  File:221 Cyklistická komunikácia.svg
+22200.png  <-  File:222 Spoločná cestička pre chodcov a cyklistov.svg
+22300.png  <-  File:223-50 Oddelená cestička pre chodcov a cyklistov (cyklisti vľavo).svg
+22550.png  <-  File:225-50 Koniec špeciálnej cestičky alebo pruhu (cestička pre chodcov).svg
+22560.png  <-  File:225-60 Koniec špeciálnej cestičky alebo pruhu (cyklistická komunikácia).svg
+23000.png  <-  File:230 Zákaz vjazdu.svg
+23100.png  <-  File:231 Zákaz vjazdu pre všetky vozidlá.svg
+23350.png  <-  File:233-50 Zákaz vjazdu pre (motorové vozidlá okrem motocyklov bez postranného vozíka).svg
+23352.png  <-  File:233-52 Zákaz vjazdu pre (nákladné vozidlá).svg
+23360.png  <-  File:233-60 Zákaz vstupu pre (chodcov).svg
+25400.png  <-  File:254 Zákaz predchádzania.svg
+26400.png  <-  File:264 Koniec zákazu predchádzania.svg
+26800.png  <-  File:268-30 Zóna najvyššej dovolenej rýchlosti (30 kmh).svg
+26900.png  <-  File:269-30 Koniec zóny najvyššej dovolenej rýchlosti (30 kmh).svg
+27000.png  <-  File:270 Zákaz zastavenia.svg
+27200.png  <-  File:272 Parkovanie.svg
+27350.png  <-  File:273-50 Parkovanie na chodníku (čiastočne, umiestnenie šikmo-pozdĺžne vľavo).svg
+30100.png  <-  File:301 Križovatka s prednosťou v jazde.svg
+30120.png  <-  File:301-20 Križovatka s prednosťou v jazde (vedľajšia cesta sprava).svg
+30200.png  <-  File:302 Hlavná cesta.svg
+30300.png  <-  File:303 Koniec hlavnej cesty.svg
+30400.png  <-  File:304 Prednosť pred protiidúcimi vozidlami.svg
+31500.png  <-  File:315 Obytná zóna.svg
+31600.png  <-  File:316 Koniec obytnej zóny.svg
+32130.png  <-  File:321-30 Jednosmerná cesta (priamo).svg
+32500.png  <-  File:325-10 Priechod pre chodcov (informačná značka; umiestnenie vpravo).svg
+32600.png  <-  File:326-10 Priechod pre cyklistov (umiestnenie vpravo).svg
+32800.png  <-  File:328 Slepá cesta.svg
+33052.png  <-  File:330-52 Služby (čerpacia stanica).svg
+33060.png  <-  File:330-60 Služby (motel).svg
+33061.png  <-  File:330-61 Služby (motorest).svg
+33066.png  <-  File:330-66 Služby (infocentrum).svg
+33095.png  <-  File:330-95 Služby (prvá pomoc).svg
+33150.png  <-  File:331-50 Zastávka (autobus, trolejbus, elektrobus).svg
+40833.png  <-  File:408-33 Vyhradený jazdný pruh (3-pruhový úsek).svg
+40838.png  <-  File:408-38 Koniec vyhradenia jazdného pruhu (3-pruhový úsek).svg
+51000.png  <-  File:510-10 Priebeh hlavnej cesty (zdola doľava, vedľajšie cesty vpravo a hore).svg
+70200.png  <-  File:702-10 Smerovacia doska (šípová, ľavá orientácia, 1000 x 250 mm).svg
+70500.png  <-  File:705-10 Smerovacia tabuľa (1-šípová, ľavá orientácia, 500 x 500 mm).svg
