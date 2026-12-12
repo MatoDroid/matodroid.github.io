@@ -47,6 +47,7 @@
     const p = eff(id), g = new THREE.Group();
     if (!p.del) g.add(SIGN ? A.makePost(p) : lamp(p));
     const r = new THREE.Mesh(RING, mat(colorOf(id))); r.renderOrder = 997; r.position.y = 0.2; g.add(r);
+    g.traverse(o => { if (o.isMesh && o.renderOrder < 20) o.renderOrder = 20; });   // stĺpiky kresliť až po ortofote
     g.userData.id = id; return g;
   }
   function place(g, p) { const h = heightAt(p.x, -p.y); g.position.set(p.x, h === h ? h : 0, -p.y); g.visible = h === h; }
@@ -169,7 +170,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
     }
     $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : '';
   }
-  const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; camTo(); render(); };
+  const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
   const setMode = m => { mode = mode === m ? '' : m; render(); };
   const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => setMode('add'),
@@ -254,7 +255,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
 
   function refresh() {
     const cx = controls.target.x, cy = -controls.target.z;
-    window.__orto = true; A.ortUpdate();
+    window.__orto = true; window.__ortoTop = view === 'top'; A.ortUpdate();
     for (const id of ITEMS.keys()) {
       const p = eff(id); if (p.x === undefined) continue;
       const near = Math.hypot(p.x - cx, p.y - cy) < 220 || id === sel, g = shown.get(id);

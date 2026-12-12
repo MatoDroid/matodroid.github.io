@@ -1129,10 +1129,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
   function ortUpdate() {
     const on = SM.mode === 'add' || SM.mode === 'move' || $('sem').style.display === 'block' || !!window.__orto;   // ostré ortofoto pri otvorenom paneli Semafory
-    if (ORT.mesh) ORT.mesh.visible = on; if (!on) return;
+    if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
     const cx = controls.target.x, cy = -controls.target.z;
-    if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50) return;
-    ORT.c = [cx, cy]; const gen = ++ORT.gen, R = 110, S = 2, n = R * 2 / S + 1;
+    const hc = heightAt(cx, -cy);
+    if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50 && !(Math.abs(hc - ORT.h) > 0.5)) return;   // prestavať aj po donačítaní presnejšieho terénu
+    ORT.c = [cx, cy]; ORT.h = hc; const gen = ++ORT.gen, R = 110, S = 2, n = R * 2 / S + 1;
     const cs = [[-R, -R], [R, -R], [-R, R], [R, R]].map(([a, b]) => merc(cx + a, cy + b));
     const tx0 = Math.floor(Math.min(...cs.map(c => c[0])) / 256), tx1 = Math.floor(Math.max(...cs.map(c => c[0])) / 256);
     const ty0 = Math.floor(Math.min(...cs.map(c => c[1])) / 256), ty1 = Math.floor(Math.max(...cs.map(c => c[1])) / 256);
@@ -1147,8 +1148,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
     if (ORT.mesh) { scene.remove(ORT.mesh); ORT.mesh.geometry.dispose(); ORT.mesh.material.map.dispose(); ORT.mesh.material.dispose(); }
-    ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
-    scene.add(ORT.mesh);
+    ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, depthTest: !window.__ortoTop }));
+    ORT.mesh.renderOrder = 5; scene.add(ORT.mesh);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = () => { if (gen !== ORT.gen) return; x.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); tex.needsUpdate = true; };
