@@ -890,9 +890,24 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   // oficiálne obrázky značiek: Ministerstvo dopravy SR, voľné dielo, cez Wikimedia Commons (web/dz/zdroje.txt); [šírka, výška] v m
   const DZTL = new THREE.TextureLoader(), DZIMG = { '11010': [0.9, 0.792], '11020': [0.9, 0.792], '11110': [0.9, 0.792], '11120': [0.9, 0.792], '11430': [0.9, 0.792], '11500': [0.9, 0.792], '11600': [0.9, 0.792], '12000': [0.9, 0.792], '12500': [0.9, 0.792], '13200': [0.9, 0.792], '13500': [0.9, 0.792], '14000': [0.9, 0.792], '14100': [0.9, 0.792], '14200': [0.9, 0.792], '14300': [0.9, 0.792], '14500': [0.9, 0.792], '15100': [0.9, 0.792], '15210': [0.4, 1.334], '15211': [0.4, 1.334], '15212': [0.4, 1.334], '15220': [0.4, 1.334], '15221': [0.4, 1.334], '15222': [0.4, 1.334], '15300': [0.8, 1.213], '20100': [0.9, 0.792], '20200': [0.7, 0.7], '20300': [0.7, 0.7], '21030': [0.7, 0.7], '21031': [0.7, 0.7], '21032': [0.7, 0.7], '21110': [0.7, 0.7], '21120': [0.7, 0.7], '21220': [0.7, 0.7], '21300': [0.7, 0.7], '21510': [0.7, 0.7], '21520': [0.7, 0.7], '22000': [0.7, 0.7], '22100': [0.7, 0.7], '22200': [0.7, 0.7], '22300': [0.7, 0.7], '22550': [0.7, 0.7], '22560': [0.7, 0.7], '23000': [0.7, 0.7], '23100': [0.7, 0.7], '23350': [0.7, 0.7], '23352': [0.7, 0.7], '23360': [0.7, 0.7], '25400': [0.7, 0.7], '26400': [0.7, 0.7], '26800': [0.65, 0.65], '26900': [0.65, 0.65], '27000': [0.7, 0.7], '27200': [0.7, 0.7], '27350': [0.6, 0.9], '30100': [0.9, 0.792], '30120': [0.9, 0.792], '30200': [0.7, 0.7], '30300': [0.7, 0.7], '30400': [0.7, 0.7], '31500': [0.9, 0.601], '31600': [0.9, 0.601], '32130': [0.7, 0.7], '32500': [0.7, 0.7], '32600': [0.7, 0.7], '32800': [0.7, 0.7], '33052': [0.7, 0.7], '33060': [0.7, 0.7], '33061': [0.7, 0.7], '33066': [0.7, 0.7], '33095': [0.7, 0.7], '33150': [0.7, 0.7], '40833': [0.7, 0.935], '40838': [0.7, 0.935], '51000': [0.5, 0.5], '70200': [0.25, 1], '70500': [0.5, 0.5] };
+  // 510 Priebeh hlavnej cesty podľa križovatky: "51000|270+180/90+0" = hlavné ramená / vedľajšie (stupne na tabuli, 270 = rameno vodiča dole)
+  function dz510(spec) {
+    const [main, side] = spec.split('/').map(s => (s || '').split('+').filter(Boolean).map(a => +a * Math.PI / 180));
+    const S = 512, m = S / 2, R = S * 0.39, [cv, x] = cvs(S, S), end = (a, r) => [m + Math.cos(a) * r, m - Math.sin(a) * r];
+    const box = (i, r) => { x.beginPath(); x.moveTo(i + r, i); x.arcTo(S - i, i, S - i, S - i, r); x.arcTo(S - i, S - i, i, S - i, r); x.arcTo(i, S - i, i, i, r); x.arcTo(i, i, S - i, i, r); x.closePath(); };
+    box(2, 36); x.fillStyle = '#f2f1ec'; x.fill(); box(16, 26); x.strokeStyle = '#1d1d1b'; x.lineWidth = 11; x.stroke();
+    x.strokeStyle = '#1d1d1b'; x.lineCap = 'butt';
+    x.lineWidth = S * 0.075; side.forEach(a => { x.beginPath(); x.moveTo(...end(a, S * 0.17)); x.lineTo(...end(a, R)); x.stroke(); });
+    if (main.length === 2) { x.lineWidth = S * 0.15; x.beginPath(); x.moveTo(...end(main[0], R)); x.arcTo(m, m, ...end(main[1], R), S * 0.17); x.lineTo(...end(main[1], R)); x.stroke(); }
+    return cv;
+  }
   function dzMaterial(spec) {
     if (DZ.mat[spec]) return DZ.mat[spec];
     const bar = spec.indexOf('|'), c = bar < 0 ? spec : spec.slice(0, bar), txt = bar < 0 ? '' : spec.slice(bar + 1);
+    if (c === '51000' && /^\d+\+\d+/.test(txt)) {
+      const tex = new THREE.CanvasTexture(dz510(txt)); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+      return DZ.mat[spec] = { w: 0.5, h: 0.5, front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094 }) };
+    }
     if (DZIMG[c] && (!txt || !/^33/.test(c))) {                 // oficiálny vzor (vyhláška 30/2020) z web/dz/
       if (DZ.mat[c]) return DZ.mat[c];
       const [w, h] = DZIMG[c], tex = DZTL.load(`dz/${c}.png?v=1`); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;

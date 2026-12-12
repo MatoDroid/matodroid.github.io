@@ -23,6 +23,7 @@
     Object.assign(OPR, all); Object.assign(PUB, pub);
   }
   const isSign = id => KOF.get(id) === 'znacky';
+  const KRI = HAS_S ? await getJ('krizovatky.json', { j: [], g: {} }) : null;   // križovatky pre značku 510 (praca/27_krizovatky510.py)
   const LAMPB = HAS_S && !HAS_L ? (await getJ('lampy_body.json', [])).filter(b => !b.off) : [];   // na pripínanie značiek v ?znacky
   const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
   const oprOf = kind => Object.fromEntries(Object.entries(OPR).filter(([id]) => KOF.get(id) === kind));
@@ -98,7 +99,7 @@
     else { const d = SIGN ? 13 : 24, e = SIGN ? 2.2 : 3.5; controls.target.set(p.x, h + (SIGN ? 2.2 : 4), -p.y); camera.position.set(p.x + Math.cos(p.a) * d, h + e + 0.3 + (SIGN ? 0 : 1), -(p.y + Math.sin(p.a) * d)); }
     controls.update();
   }
-  function select(id, move) { sel = id; mode = ''; render(); if (move) { camTo(); setTimeout(() => { if (sel === id) camTo(); }, 1200); } }
+  function select(id, move) { sel = id; mode = ''; if (HAS_S) armsG.clear(); render(); if (move) { camTo(); setTimeout(() => { if (sel === id) camTo(); }, 1200); } }
   function advance() { const prev = sel; if (prev) history.push(prev); const n = nextId(prev); if (n) select(n, true); else { sel = null; render(); } }
 
   // ---------- úpravy
@@ -137,6 +138,56 @@
     window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)},${lo.toFixed(6)}&heading=${hd.toFixed(0)}&fov=80`, 'sv');
   }
   let addKind = HAS_L ? 'lampy' : 'znacky';
+  // ---------- značka 510: priebeh hlavnej cesty podľa križovatky
+  const has510 = id => !!id && isSign(id) && (eff(id).k || []).some(c => c.split('|')[0] === '51000');
+  let jn = null, pick2 = [];                       // vybraná križovatka [x, y, [smery]] a kliknuté hlavné ramená
+  const armsG = new THREE.Group(); scene.add(armsG);
+  const rad = d => d * Math.PI / 180, diff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  function nearJn(x, y, p) {                       // bez p: najbližšia k bodu; s p: pred vodičom, ktorý vidí značku
+    let best = null, bd = 60;
+    for (const j of KRI.j) {
+      const dx = j[0] - x, dy = j[1] - y, d = Math.hypot(dx, dy);
+      if (p && d > 8 && diff(Math.atan2(dy, dx), p.a + Math.PI) > rad(50)) continue;
+      if (d < bd) { bd = d; best = j; }
+    }
+    return best;
+  }
+  function drawArms() {
+    armsG.clear(); if (mode !== 'main' || !jn) return;
+    jn[2].forEach((deg, i) => {
+      const on = pick2.includes(i), a = rad(deg), h0 = heightAt(jn[0], -jn[1]), x = jn[0] + Math.cos(a) * 7, y = jn[1] + Math.sin(a) * 7;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(on ? 1.6 : 0.7, 0.05, 14), mat(on ? 0xffd400 : 0xffffff));
+      m.position.set(x, (h0 === h0 ? h0 : controls.target.y) + 0.5, -y); m.rotation.y = Math.atan2(Math.cos(a), -Math.sin(a)); m.renderOrder = 998; armsG.add(m);
+    });
+  }
+  function shape(p, pair) {                        // otočenie tak, že rameno vodiča je dole (270°), zaokrúhlené na 45°
+    const arms = jn[2].map(rad), own = arms.reduce((b, a, i) => diff(a, p.a) < diff(arms[b], p.a) ? i : b, 0);
+    const exact = arms.map(a => (((a - arms[own]) * 180 / Math.PI + 270) % 360 + 360) % 360);
+    let sn = exact.map(d => Math.round(d / 45) * 45 % 360);
+    if (new Set(sn).size < sn.length) sn = exact.map(d => Math.round(d / 15) * 15 % 360);
+    return pair.map(i => sn[i]).join('+') + '/' + sn.filter((d, i) => !pair.includes(i)).join('+');
+  }
+  function setShape(pair) { const p = eff(sel); edit({ k: p.k.map(c => c.split('|')[0] === '51000' ? '51000|' + shape(p, pair) : c) }); }
+  function mainMode() {
+    if (!has510(sel)) return;
+    if (mode === 'main') { mode = ''; drawArms(); render(); return; }
+    const p = eff(sel), g = KRI.g[sel]; pick2 = [];
+    jn = g ? KRI.j[g[0]] : nearJn(p.x, p.y, p) || nearJn(p.x, p.y);
+    if (!jn) { alert('V okolí 60 m nie je križovatka. Klikni po stlačení H do mapy na križovatku.'); jn = null; }
+    mode = 'main';
+    if (g && !(p.k || []).some(c => c.startsWith('51000|'))) { pick2 = [g[1], g[2]]; setShape(pick2); }
+    if (jn) { const h = controls.target.y; controls.target.set(jn[0], h, -jn[1]); camera.position.set(jn[0], h + 55, -jn[1] + 6); controls.update(); }
+    drawArms(); render();
+  }
+  function mainClick(e) {
+    const g = A.pick(e); if (!g) return;
+    const x = g.x, y = -g.z, d = jn ? Math.hypot(x - jn[0], y - jn[1]) : 1e9;
+    if (d > 20) { const j = nearJn(x, y); if (j && j !== jn) { jn = j; pick2 = []; drawArms(); render(); } return; }
+    const a = Math.atan2(y - jn[1], x - jn[0]), i = jn[2].reduce((b, q, k) => diff(rad(q), a) < diff(rad(jn[2][b]), a) ? k : b, 0);
+    if (pick2.length !== 1) pick2 = [i]; else if (pick2[0] !== i) pick2.push(i);
+    if (pick2.length === 2) setShape(pick2);
+    drawArms(); render();
+  }
   // ---------- pripnutie značky na stĺp lampy
   const lampList = () => HAS_L ? [...ITEMS.keys()].filter(id => !isSign(id) && !(OPR[id] && OPR[id].del)).map(eff).filter(q => q.x !== undefined && !q.off) : LAMPB;
   function pinAt(e) {                // lampa s pätou najbližšie ku kliknutiu (do 30 px alebo 2,5 m po zemi)
@@ -179,8 +230,8 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
-${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
-<div id="edMode" style="color:var(--accent)"></div>
+${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
+<div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
 <div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
@@ -203,7 +254,12 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
     if (HAS_S) { $('edCodeRow').style.display = !sel || isSign(sel) ? '' : 'none';
       $('bPin').style.display = sel && isSign(sel) ? '' : 'none';
       $('bPin').textContent = sel && eff(sel).lp ? 'Odpojiť od lampy (P)' : 'Pripnúť na lampu (P)'; }
-    $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
+    if (HAS_S) {
+      $('bMain').style.display = has510(sel) ? '' : 'none';
+      const spec = has510(sel) && (eff(sel).k.find(c => c.startsWith('51000')) || ''), pv = $('edPrev'); pv.innerHTML = '';
+      if (spec) { const src = A.dzMaterial(spec).front.map.image; if (src && src.width) { const c = document.createElement('canvas'); c.width = c.height = 110; c.style.cssText = 'position:static;display:block;width:110px;height:110px;margin:0 auto'; c.getContext('2d').drawImage(src, 0, 0, 110, 110); pv.style.marginTop = '6px'; pv.appendChild(c); } }
+    }
+    $('edMode').textContent = mode === 'main' ? 'klikni na dve ramená hlavnej cesty (iná križovatka = klikni na ňu), H = hotovo' : mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : mode === 'pin' ? 'klikni na lampu, na ktorej značka visí…' : '';
   }
   const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
@@ -211,7 +267,7 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
   const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
     bSave: () => { const data = BOTH ? { znacky: oprOf('znacky'), lampy: oprOf('lampy') } : oprOf(KINDS[0]);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = BOTH ? 'opravy.json' : KINDS[0] + '_opravy.json'; a.click(); } };
-  if (HAS_S) acts.bPin = pin;
+  if (HAS_S) { acts.bPin = pin; acts.bMain = mainMode; }
   if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
@@ -221,8 +277,8 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const s = e.shiftKey ? 1 : 0.25;
-    const m = { Enter: confirmOk, Space: confirmOk, Tab: e.shiftKey ? back : advance, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyP: pin, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
-      ArrowUp: () => nudge(0, s), ArrowDown: () => nudge(0, -s), ArrowLeft: () => nudge(-s, 0), ArrowRight: () => nudge(s, 0), Escape: () => { mode = ''; render(); } };
+    const m = { Enter: confirmOk, Space: confirmOk, Tab: e.shiftKey ? back : advance, KeyF: advance, KeyA: suggest, KeyB: back, KeyV: toggleView, KeyG: streetView, KeyQ: () => rotate(e.shiftKey ? 45 : 5), KeyE: () => rotate(e.shiftKey ? -45 : -5), KeyR: () => rotate(180), KeyM: acts.bMove, KeyP: pin, KeyH: mainMode, KeyN: acts.bAdd, Delete: del, KeyX: del, KeyZ: reset,
+      ArrowUp: () => nudge(0, s), ArrowDown: () => nudge(0, -s), ArrowLeft: () => nudge(-s, 0), ArrowRight: () => nudge(s, 0), Escape: () => { mode = ''; armsG.clear(); render(); } };
     const f = m[e.code]; if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
   }, true);
 
@@ -284,6 +340,7 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
     if (drag) { controls.enabled = true; canvas.style.cursor = ''; if (!drag.moved && drag.id !== sel) select(drag.id, false); drag = null; return; }
     if (!d || !mode || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
     const p = A.pick(e); if (!p) return;
+    if (mode === 'main') { mainClick(e); return; }
     if (mode === 'pin') { if (pinAt(e)) mode = ''; } else if (mode === 'add') { addAt(p); mode = ''; } else { edit({ x: r2(p.x), y: r2(-p.z) }); mode = ''; }
     render();
   });
