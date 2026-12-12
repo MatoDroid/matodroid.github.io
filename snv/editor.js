@@ -29,8 +29,10 @@
   const oprOf = kind => Object.fromEntries(Object.entries(OPR).filter(([id]) => KOF.get(id) === kind));
   const save = () => { try { for (const k of KINDS) localStorage.setItem(k + '_opravy', JSON.stringify(oprOf(k))); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
   // ?lampy&sada / ?znacky&sada: kalibračná sada (*_sada.json) - položky po poradí, "hotové" = natočené alebo potvrdené (príznak s)
-  const SADA = !BOTH && /[?&]sada/i.test(location.search) ? (await getJ(KINDS[0] + '_sada.json', [])).filter(id => ITEMS.has(id)) : null;
-  const reviewed = id => !!OPR[id] && (!SADA || !!OPR[id].s || !!OPR[id].del);
+  // súbor sady: [id, ...] alebo {kolo: 2, ids: [...]} - pri novom kole sa skôr potvrdené položky rátajú znova ako nevybavené
+  const SF = !BOTH && /[?&]sada/i.test(location.search) ? await getJ(KINDS[0] + '_sada.json', []) : null;
+  const SADA = SF ? (SF.ids || SF).filter(id => ITEMS.has(id)) : null, KOLO = SF && SF.kolo || 1;
+  const reviewed = id => !!OPR[id] && (!SADA || OPR[id].s === KOLO || !!OPR[id].del);
 
   // vrstvy: skry pôvodné značky/lampy a stromy, nech nezavadzajú
   const uncheck = id => { const c = document.getElementById(id); if (c && c.checked) { c.checked = false; c.dispatchEvent(new Event('change')); } };
@@ -111,7 +113,8 @@
     if (SIGN && p.lp !== undefined) o.lp = 'x' in patch && !('lp' in patch) ? '' : p.lp;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
-    if ((!SIGN || SADA) && (OPR[sel] && OPR[sel].s || 'a' in patch || !Object.keys(patch).length)) o.s = 1;
+    if (OPR[sel] && OPR[sel].s) o.s = OPR[sel].s;
+    if ((!SIGN || SADA) && (o.s && !SADA || 'a' in patch || !Object.keys(patch).length)) o.s = KOLO;
     OPR[sel] = o; redraw(sel);
     if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
       const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
@@ -246,7 +249,7 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
       const p = eff(sel), k = KON[sel], SIGN = isSign(sel);
       const title = SIGN ? esc((p.k || []).join(' + ')) : p.c != null ? 'číslo ' + esc(p.c) + (p.n ? ' (' + p.k + '/' + p.n + ')' : '') + (p.h ? ' · ' + (+p.h) + ' m' : '') : 'nová lampa' + (p.h ? ' · ' + (+p.h) + ' m' : '');
       const sub = SIGN || p.c == null ? '' : `<br>${esc(p.ul || '')}${p.rvo ? ' · RVO ' + esc(p.rvo) : ''}${p.rot ? ' · natočenie ' + (p.rot > 0 ? '+' : '') + p.rot + '°' : ''} <span style="color:var(--muted);font-size:10px">${esc(sel)}</span>`;
-      $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}<br>`
+      $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] && (OPR[sel].del || reviewed(sel)) ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}<br>`
         + (k ? k.d.map(d => '• ' + esc(d)).join('<br>') + (k.fix ? '<br><span style="color:var(--accent)">má návrh opravy (A)</span>' : '') : '<span style="color:var(--muted)">bez upozornenia</span>');
       if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
       arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
