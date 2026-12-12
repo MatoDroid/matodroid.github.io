@@ -1,29 +1,37 @@
-// Editor na kontrolu a opravu polohy/natočenia: ?znacky (dopravné značky) alebo ?lampy (verejné osvetlenie).
+// Editor na kontrolu a opravu polohy/natočenia: ?znacky (dopravné značky), ?lampy (verejné osvetlenie) alebo ?lampy&znacky (oboje naraz).
+// Opravy sa ukladajú vždy oddelene (znacky_opravy / lampy_opravy), aj keď sa upravuje spolu.
 // Dáta: znacky.json / lampy_body.json + *_kontrola.json (upozornenia) + *_opravy.json (publikované opravy) + localStorage.
 // Výstup: súbor znacky_opravy.json / lampy_opravy.json; do mapy ho zapracuje praca/20_znacky.py resp. praca/15_lampy.py.
 (async function () {
-  const KIND = /[?&]znacky/i.test(location.search) ? 'znacky' : /[?&]lampy/i.test(location.search) ? 'lampy' : null;
-  if (!KIND) return;
+  const KINDS = ['znacky', 'lampy'].filter(k => new RegExp('[?&]' + k, 'i').test(location.search));
+  if (!KINDS.length) return;
+  const BOTH = KINDS.length === 2, HAS_L = KINDS.includes('lampy'), HAS_S = KINDS.includes('znacky');
   while (!window.__app || !window.__app.pick) await new Promise(r => setTimeout(r, 200));
   const A = window.__app, { scene, camera, controls, heightAt } = A;
-  const canvas = document.getElementById('c'), SIGN = KIND === 'znacky';
+  const canvas = document.getElementById('c');
   const getJ = async (u, d) => { try { const r = await fetch(u + '?v=' + Date.now()); return r.ok ? await r.json() : d; } catch (e) { return d; } };
-  const base = await getJ(SIGN ? 'znacky.json' : 'lampy_body.json', []);
-  const KON = await getJ(KIND + '_kontrola.json', {});
-  const PUB = await getJ(KIND + '_opravy.json', {});
-  let local = {}; try { local = JSON.parse(localStorage.getItem(KIND + '_opravy') || '{}'); } catch (e) { }
-  const OPR = Object.assign({}, PUB, local);
-  const ITEMS = new Map(base.map(o => [o.id, o]));
-  for (const id in OPR) if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, OPR[id]));
+  const ITEMS = new Map(), OPR = {}, PUB = {}, KON = {}, KOF = new Map();     // KOF: id -> 'znacky' | 'lampy'
+  for (const kind of KINDS) {
+    const base = await getJ(kind === 'znacky' ? 'znacky.json' : 'lampy_body.json', []);
+    Object.assign(KON, await getJ(kind + '_kontrola.json', {}));
+    const pub = await getJ(kind + '_opravy.json', {});
+    let local = {}; try { local = JSON.parse(localStorage.getItem(kind + '_opravy') || '{}'); } catch (e) { }
+    base.forEach(o => { ITEMS.set(o.id, o); KOF.set(o.id, kind); });
+    const all = Object.assign({}, pub, local);
+    for (const id in all) { KOF.set(id, kind); if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, all[id])); }
+    Object.assign(OPR, all); Object.assign(PUB, pub);
+  }
+  const isSign = id => KOF.get(id) === 'znacky';
   const eff = id => Object.assign({}, ITEMS.get(id), OPR[id]);
+  const oprOf = kind => Object.fromEntries(Object.entries(OPR).filter(([id]) => KOF.get(id) === kind));
+  const save = () => { try { for (const k of KINDS) localStorage.setItem(k + '_opravy', JSON.stringify(oprOf(k))); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
   // ?lampy&sada: kalibračná sada (lampy_sada.json) - ramená po poradí, "hotové" = natočené alebo potvrdené (príznak s)
-  const SADA = !SIGN && /[?&]sada/i.test(location.search) ? (await getJ('lampy_sada.json', [])).filter(id => ITEMS.has(id)) : null;
+  const SADA = HAS_L && !HAS_S && /[?&]sada/i.test(location.search) ? (await getJ('lampy_sada.json', [])).filter(id => ITEMS.has(id)) : null;
   const reviewed = id => !!OPR[id] && (!SADA || !!OPR[id].s || !!OPR[id].del);
-  const save = () => { try { localStorage.setItem(KIND + '_opravy', JSON.stringify(OPR)); } catch (e) { alert('Nepodarilo sa uložiť v prehliadači – stiahni si súbor.'); } };
 
   // vrstvy: skry pôvodné značky/lampy a stromy, nech nezavadzajú
   const uncheck = id => { const c = document.getElementById(id); if (c && c.checked) { c.checked = false; c.dispatchEvent(new Event('change')); } };
-  uncheck(SIGN ? 'lDz' : 'lLamp'); uncheck('lTree'); uncheck('lBus');
+  if (HAS_S) uncheck('lDz'); if (HAS_L) uncheck('lLamp'); uncheck('lTree'); uncheck('lBus');
   const bm = document.getElementById('btnMin'); if (bm && !document.getElementById('panel').classList.contains('min')) bm.click();
 
   // ---------- kreslenie
@@ -45,7 +53,7 @@
   }
   function make(id) {
     const p = eff(id), g = new THREE.Group();
-    if (!p.del) g.add(SIGN ? A.makePost(p) : lamp(p));
+    if (!p.del) g.add(isSign(id) ? A.makePost(p) : lamp(p));
     const r = new THREE.Mesh(RING, mat(colorOf(id))); r.renderOrder = 997; r.position.y = 0.2; g.add(r);
     g.traverse(o => { if (o.isMesh && o.renderOrder < 20) o.renderOrder = 20; });   // stĺpiky kresliť až po ortofote
     g.userData.id = id; return g;
@@ -67,7 +75,7 @@
   // ---------- výber a poradie
   let sel = null, mode = '', view = 'top', history = [];
   const minScore = () => +$('edMin').value;
-  const inQueue = id => { const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
+  const inQueue = id => { if (BOTH && $('edKind').value && KOF.get(id) !== $('edKind').value) return false; const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
   function nextId(from) {
     if (SADA) { const i = SADA.indexOf(from); for (let n = 1; n <= SADA.length; n++) { const id = SADA[(i + n) % SADA.length]; if (id !== from && !reviewed(id)) return id; } return null; }
     const p = from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
@@ -83,6 +91,7 @@
   }
   function camTo() {
     if (!sel) return; const p = eff(sel); let h = heightAt(p.x, -p.y); if (h !== h) h = controls.target.y;
+    const SIGN = isSign(sel);
     if (view === 'top') { controls.target.set(p.x, h, -p.y); camera.position.set(p.x, h + (SIGN ? 32 : 45), -p.y + 6); }
     else { const d = SIGN ? 13 : 24, e = SIGN ? 2.2 : 3.5; controls.target.set(p.x, h + (SIGN ? 2.2 : 4), -p.y); camera.position.set(p.x + Math.cos(p.a) * d, h + e + 0.3 + (SIGN ? 0 : 1), -(p.y + Math.sin(p.a) * d)); }
     controls.update();
@@ -94,7 +103,7 @@
   const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 1000) / 1000;
   const mates = p => [...ITEMS.values()].filter(q => q.g === p.g).map(q => q.id);
   function edit(patch, keepOpen) {
-    if (!sel) return; const p = eff(sel);
+    if (!sel) return; const p = eff(sel), SIGN = isSign(sel);
     const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
     if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
     Object.assign(o, patch, { ok: 1 }); delete o.del;
@@ -117,13 +126,15 @@
   const suggest = () => { const k = sel && KON[sel]; if (k && k.fix) { edit(Object.assign({}, k.fix)); camTo(); } };
   function latlon(x, y) { const [px, py] = A.merc(x, y), n = 256 * 1048576; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI, px / n * 360 - 180]; }
   function streetView() {
-    if (!sel) return; const p = eff(sel), d = SIGN ? 10 : 12, fx = p.x + Math.cos(p.a) * d, fy = p.y + Math.sin(p.a) * d;
+    if (!sel) return; const p = eff(sel), d = isSign(sel) ? 10 : 12, fx = p.x + Math.cos(p.a) * d, fy = p.y + Math.sin(p.a) * d;
     const [la, lo] = latlon(fx, fy), m0 = A.merc(fx, fy), m1 = A.merc(p.x, p.y);
     const hd = (Math.atan2(m1[0] - m0[0], -(m1[1] - m0[1])) * 180 / Math.PI + 360) % 360;
     window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)},${lo.toFixed(6)}&heading=${hd.toFixed(0)}&fov=80`, 'sv');
   }
+  let addKind = HAS_L ? 'lampy' : 'znacky';
   function addAt(pt) {
-    const id = 'n' + Date.now().toString(36), x = r2(pt.x), y = r2(-pt.z);
+    const id = 'n' + Date.now().toString(36), x = r2(pt.x), y = r2(-pt.z), SIGN = addKind === 'znacky';
+    KOF.set(id, addKind);
     const o = { x, y, a: r3(Math.atan2(-camera.position.z - y, camera.position.x - x)), ok: 1 };
     if (SIGN) o.k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); else { o.h = 6; o.l = 0; }
     if (SIGN && !o.k.length) o.k = ['32500'];
@@ -134,12 +145,13 @@
   const box = document.createElement('div');
   box.id = 'edBox';
   box.style.cssText = 'position:absolute;right:68px;top:12px;width:330px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.55;z-index:4';
-  box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>${SIGN ? 'Kontrola značiek' : 'Kontrola lámp'}</b><span id="edStat" style="color:var(--muted)"></span><button id="edFold" style="margin-left:auto;padding:2px 8px">▾</button></div>
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>${BOTH ? 'Značky a lampy' : HAS_S ? 'Kontrola značiek' : 'Kontrola lámp'}</b><span id="edStat" style="color:var(--muted)"></span><button id="edFold" style="margin-left:auto;padding:2px 8px">▾</button></div>
 <div id="edBody">
+${BOTH ? '<div>Typ <select id="edKind"><option value="">značky aj lampy</option><option value="znacky">len značky</option><option value="lampy">len lampy</option></select></div>' : ''}
 <div>Prechádzať <select id="edFilter"><option value="sus">podozrivé neskontrolované</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
 <div>Závažnosť od <select id="edMin"><option value="1">1 (všetko)</option><option value="2" selected>2</option><option value="3">3 (len vážne)</option></select> <select id="edOrder"><option value="near">po okolí</option><option value="worst">najhoršie prvé</option></select></div>
 <div id="edInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:62px"></div>
-${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
+${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px">
 <button id="bOk" class="primary">✓ Správne (medzerník)</button><button id="bSkip">Ďalšia (Tab)</button>
 <button id="bSug">Návrh opravy (A)</button><button id="bBack">← Späť (Shift+Tab)</button>
@@ -147,9 +159,9 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
-<button id="bAdd">+ Pridať (N)</button><button id="bSave">Stiahnuť opravy</button></div>
+<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div>
-<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${SIGN ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
+<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -160,7 +172,7 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
     $('edStat').textContent = SADA ? `sada: ${SADA.filter(reviewed).length}/${SADA.length} hotových` : `${done}/${total} · uložených ${nd}`;
     if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
-      const p = eff(sel), k = KON[sel];
+      const p = eff(sel), k = KON[sel], SIGN = isSign(sel);
       const title = SIGN ? esc((p.k || []).join(' + ')) : p.c != null ? 'číslo ' + esc(p.c) + (p.n ? ' (' + p.k + '/' + p.n + ')' : '') + (p.h ? ' · ' + (+p.h) + ' m' : '') : 'nová lampa' + (p.h ? ' · ' + (+p.h) + ' m' : '');
       const sub = SIGN || p.c == null ? '' : `<br>${esc(p.ul || '')}${p.rvo ? ' · RVO ' + esc(p.rvo) : ''}${p.rot ? ' · natočenie ' + (p.rot > 0 ? '+' : '') + p.rot + '°' : ''} <span style="color:var(--muted);font-size:10px">${esc(sel)}</span>`;
       $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}<br>`
@@ -168,17 +180,19 @@ ${SIGN ? '<label>Kódy <input id="edCode" style="flex:1" placeholder="zhora nado
       if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
       arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
     }
+    if (HAS_S) $('edCodeRow').style.display = !sel || isSign(sel) ? '' : 'none';
     $('edMode').textContent = mode === 'add' ? 'klikni do mapy na miesto novej položky…' : mode === 'move' ? 'klikni na nové miesto…' : '';
   }
   const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
   const setMode = m => { mode = mode === m ? '' : m; render(); };
-  const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => setMode('add'),
-    bSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(OPR)], { type: 'application/json' })); a.download = KIND + '_opravy.json'; a.click(); } };
+  const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
+    bSave: () => KINDS.forEach((k, i) => { const o = oprOf(k); if (BOTH && !Object.keys(o).length) return; setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(o)], { type: 'application/json' })); a.download = k + '_opravy.json'; a.click(); }, i * 600); }) };
+  if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
-  ['edFilter', 'edMin', 'edOrder'].forEach(id => $(id).onchange = e => { e.target.blur(); history = []; render(); advance(); });
-  if (SIGN) $('edCode').onchange = () => { const k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); if (sel && k.length) edit({ k }); };
+  ['edFilter', 'edMin', 'edOrder', ...(BOTH ? ['edKind'] : [])].forEach(id => $(id).onchange = e => { e.target.blur(); history = []; render(); advance(); });
+  if (HAS_S) $('edCode').onchange = () => { const k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); if (sel && isSign(sel) && k.length) edit({ k }); };
 
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
