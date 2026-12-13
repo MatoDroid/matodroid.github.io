@@ -27,7 +27,7 @@
       localStorage.setItem(kind + '_pub', JSON.stringify(pub));
     } catch (e) { }
     const all = Object.assign({}, pub, local);
-    for (const id in all) { KOF.set(id, kind); if (id[0] === 'n' && !ITEMS.has(id)) ITEMS.set(id, Object.assign({ id }, all[id])); }
+    for (const id in all) { KOF.set(id, kind); if (id[0] === 'n' && !ITEMS.has(id) && all[id].x !== undefined) ITEMS.set(id, Object.assign({ id }, all[id])); }
     Object.assign(OPR, all); Object.assign(PUB, pub);
   }
   const isSign = id => KOF.get(id) === 'znacky';
@@ -89,18 +89,18 @@
   let sel = null, mode = '', view = 'top', history = [];
   const minScore = () => +$('edMin').value;
   const inQueue = id => { if (BOTH && $('edKind').value && KOF.get(id) !== $('edKind').value) return false; const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
-  function nextId(from) {
+  function nextId(from, skip = new Set(history)) {     // navštívené sa preskočia, kým ostáva niečo nenavštívené
     if (SADA) { const i = SADA.indexOf(from); for (let n = 1; n <= SADA.length; n++) { const id = SADA[(i + n) % SADA.length]; if (id !== from && !reviewed(id)) return id; } return null; }
     const p = from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
     let best = null, bd = Infinity;
     const worst = $('edOrder').value === 'worst';
     for (const id of ITEMS.keys()) {
-      if (id === from || !inQueue(id) || history.includes(id) && $('edFilter').value === 'all') continue;
+      if (id === from || !inQueue(id) || skip.has(id)) continue;
       const q = eff(id); let d = Math.hypot(q.x - p.x, q.y - p.y);
       if (worst) d -= (KON[id] ? KON[id].s : 0) * 1e6;
       if (d < bd) { bd = d; best = id; }
     }
-    return best;
+    return best || (skip.size ? nextId(from, new Set()) : null);
   }
   function camTo() {
     if (!sel) return; const p = eff(sel); let h = heightAt(p.x, -p.y); if (h !== h) h = controls.target.y;
@@ -109,25 +109,43 @@
     else { const d = SIGN ? 13 : 24, e = SIGN ? 2.2 : 3.5; controls.target.set(p.x, h + (SIGN ? 2.2 : 4), -p.y); camera.position.set(p.x + Math.cos(p.a) * d, h + e + 0.3 + (SIGN ? 0 : 1), -(p.y + Math.sin(p.a) * d)); }
     controls.update();
   }
-  function select(id, move) { sel = id; mode = ''; if (HAS_S) armsG.clear(); render(); if (move) { camTo(); setTimeout(() => { if (sel === id) camTo(); }, 1200); } }
-  function advance() { const prev = sel; if (prev) history.push(prev); const n = nextId(prev); if (n) select(n, true); else { sel = null; render(); } }
+  function panTo() {                 // len posunie mapu; priblíženie a uhol pohľadu ostanú, ako si ich nastavil
+    if (view !== 'top' || camera.position.distanceTo(controls.target) > 150) return camTo();
+    const p = eff(sel); let h = heightAt(p.x, -p.y); if (h !== h) h = controls.target.y;
+    const d = new THREE.Vector3(p.x, h, -p.y).sub(controls.target); controls.target.add(d); camera.position.add(d); controls.update();
+  }
+  function select(id, move) { sel = id; mode = ''; if (HAS_S) armsG.clear(); render(); if (!move) return; const go = move === 'pan' ? panTo : camTo; go(); setTimeout(() => { if (sel === id) go(); }, 1200); }
+  function advance() { const prev = sel, first = !prev && !history.length; if (prev) history.push(prev); const n = nextId(prev); if (n) select(n, first ? true : 'pan'); else { sel = null; render(); } }
+  const autoNext = () => $('edAuto').checked;
 
   // ---------- úpravy
   const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(Math.atan2(Math.sin(v), Math.cos(v)) * 1000) / 1000;
-  const mates = p => [...ITEMS.values()].filter(q => q.g === p.g).map(q => q.id);
+  const gid = q => q.g || q.id;       // svietidlá (ramená) jedného stĺpa majú spoločné g; osamelá lampa je sama sebou
+  const mates = p => [...ITEMS.values()].filter(q => !isSign(q.id) && gid(q) === gid(p)).map(q => q.id);
+  const dead = id => !!(OPR[id] && OPR[id].del);
+  const keep = q => Object.fromEntries(['h', 'l', 'g', 'c', 'ul', 'rvo'].filter(f => q[f] !== undefined).map(f => [f, q[f]]));   // údaje pridaného ramena
+  // poradie svietidla na stĺpe; zmazané („Neexistuje“) sa nerátajú, len sa na ne upozorní
+  function arms(id, p) {
+    const all = mates(p), live = all.filter(i => !dead(i)), gone = Math.max(p.n || 0, all.length) - live.length;
+    return (live.length > 1 && live.includes(id) ? ' (' + (live.indexOf(id) + 1) + '/' + live.length + ')' : '') + (gone > 0 ? ' · zmazané svietidlá: ' + gone : '');
+  }
+  function armChips() {              // prepínanie medzi výložníkmi stĺpa
+    if (!sel || isSign(sel)) return ''; const live = mates(eff(sel)).filter(i => !dead(i)); if (live.length < 2) return '';
+    return '<div>Výložník ' + live.map((i, n) => `<button data-arm="${esc(i)}" style="padding:1px 9px${i === sel ? ';background:var(--accent)' : ''}">${n + 1}${reviewed(i) ? ' ✓' : ''}</button>`).join(' ') + '</div>';
+  }
   function edit(patch, keepOpen) {
     if (!sel) return; const p = eff(sel), SIGN = isSign(sel);
     const o = { x: p.x, y: p.y, a: p.a }; if (SIGN) o.k = p.k;
     if (SIGN && p.lp !== undefined) o.lp = 'x' in patch && !('lp' in patch) ? '' : p.lp;
-    if (sel[0] === 'n' && !SIGN) { o.h = p.h; o.l = p.l; }
+    if (sel[0] === 'n' && !SIGN) Object.assign(o, keep(p));
     Object.assign(o, patch, { ok: 1 }); delete o.del;
     if (OPR[sel] && OPR[sel].s) o.s = OPR[sel].s;
     if ((!SIGN || SADA) && (o.s && !SADA || 'a' in patch || !Object.keys(patch).length)) o.s = KOLO;
     OPR[sel] = o; redraw(sel);
-    if (!SIGN && p.g && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !(OPR[id] && OPR[id].del)) {   // presun = celý stĺp
-      const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, ok: 1 }; redraw(id);
+    if (!SIGN && ('x' in patch)) for (const id of mates(p)) if (id !== sel && !dead(id)) {   // presun = celý stĺp
+      const q = eff(id); OPR[id] = Object.assign({ x: o.x, y: o.y, a: q.a, ok: 1 }, q.s ? { s: q.s } : {}, id[0] === 'n' ? keep(q) : {}); redraw(id);
     }
-    if (!SIGN && HAS_S && 'x' in patch) { const on = new Set(p.g ? mates(p) : [sel]);      // pripnuté značky idú so stĺpom
+    if (!SIGN && HAS_S && 'x' in patch) { const on = new Set(mates(p));      // pripnuté značky idú so stĺpom
       for (const id of ITEMS.keys()) if (isSign(id) && on.has(eff(id).lp) && !(OPR[id] && OPR[id].del)) { const q = eff(id); OPR[id] = { x: o.x, y: o.y, a: q.a, k: q.k, lp: q.lp, ok: 1 }; redraw(id); } }
     save(); render();
   }
@@ -137,8 +155,36 @@
     let fx = f.x, fy = -f.z; const n = Math.hypot(fx, fy); if (n < 0.05) { fx = 0; fy = 1; } else { fx /= n; fy /= n; }
     edit({ x: r2(p.x + fx * dy + fy * dx), y: r2(p.y + fy * dy - fx * dx) });
   }
-  const confirmOk = () => { if (!sel) return; if (!reviewed(sel) || OPR[sel].del) edit({}); advance(); };
-  const del = () => { if (!sel) return; if (sel[0] === 'n') { delete OPR[sel]; ITEMS.delete(sel); const g = shown.get(sel); if (g) root.remove(g); shown.delete(sel); save(); sel = null; advance(); return; } OPR[sel] = { del: 1 }; save(); redraw(sel); advance(); };
+  const confirmOk = () => { if (!sel) return; if (!reviewed(sel) || OPR[sel].del) edit({}); if (autoNext()) advance(); else render(); };
+  function drop(id) {                // zmaže položku; ešte nezverejnenú pridanú úplne, ostatné označí
+    if (id[0] === 'n' && !PUB[id] && !KON[id]) { delete OPR[id]; ITEMS.delete(id); const g = shown.get(id); if (g) root.remove(g); shown.delete(id); }
+    else { OPR[id] = { del: 1 }; redraw(id); }
+    save();
+  }
+  const del = () => { if (!sel) return; const id = sel; drop(id); if (!ITEMS.has(id)) sel = null; if (autoNext()) advance(); else render(); };
+  function addArm() {                // ďalší výložník na tom istom stĺpe, natočený oproti vybranému
+    if (!sel || isSign(sel) || dead(sel)) return; const p = eff(sel), id = 'n' + Date.now().toString(36);
+    const o = Object.assign(keep(p), { x: p.x, y: p.y, a: r3(p.a + Math.PI), h: p.h || 6, l: +p.l >= 0.3 ? p.l : 1.5, g: gid(p), ok: 1, s: KOLO });
+    KOF.set(id, 'lampy'); OPR[id] = o; ITEMS.set(id, Object.assign({ id }, o)); save(); redraw(id); select(id, false);
+  }
+  function removeArm() {             // zmaže vybraný výložník a ostane na stĺpe
+    if (!sel || isSign(sel) || dead(sel)) return; const rest = mates(eff(sel)).filter(i => i !== sel && !dead(i));
+    if (!rest.length) return alert('Na stĺpe je len jeden výložník. Ak celá lampa neexistuje, použi Neexistuje (Del).');
+    drop(sel); select(rest[0], false);
+  }
+  // ---------- hľadanie lampy podľa čísla z pasportu (opakovaný Enter = ďalšia s rovnakým číslom)
+  function find() {
+    const t = $('edFind').value.trim().toLowerCase(); if (!t) return;
+    const cx = controls.target.x, cy = -controls.target.z, dist = id => { const q = eff(id); return Math.hypot(q.x - cx, q.y - cy); };
+    const hits = [...ITEMS.keys()].filter(id => !isSign(id) && !dead(id) && eff(id).x !== undefined && (String(eff(id).c).toLowerCase() === t || id.toLowerCase() === t));
+    if (!hits.length) { $('edFound').textContent = 'nenašla sa'; return; }
+    if (t !== find.last) { find.last = t; find.list = hits.sort((a, b) => dist(a) - dist(b)); find.i = 0; } else find.i = (find.i + 1) % find.list.length;
+    const id = find.list[find.i]; if (!ITEMS.has(id)) { find.last = null; return find(); }
+    if (BOTH && $('edKind').value === 'znacky') $('edKind').value = '';
+    if (sel && sel !== id) history.push(sel);
+    $('edFound').textContent = find.list.length > 1 ? (find.i + 1) + '/' + find.list.length : '';
+    select(id, 'pan');
+  }
   const reset = () => { if (!sel || sel[0] === 'n') return; delete OPR[sel]; if (PUB[sel]) OPR[sel] = PUB[sel]; save(); redraw(sel); render(); };
   const suggest = () => { const k = sel && KON[sel]; if (k && k.fix) { edit(Object.assign({}, k.fix)); camTo(); } };
   function latlon(x, y) { const [px, py] = A.merc(x, y), n = 256 * 1048576; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * py / n))) * 180 / Math.PI, px / n * 360 - 180]; }
@@ -249,6 +295,8 @@
 ${BOTH ? '<div>Typ <select id="edKind"><option value="">značky aj lampy</option><option value="znacky">len značky</option><option value="lampy">len lampy</option></select></div>' : ''}
 <div>Prechádzať <select id="edFilter"><option value="sus">podozrivé neskontrolované</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
 <div>Závažnosť od <select id="edMin"><option value="1">1 (všetko)</option><option value="2" selected>2</option><option value="3">3 (len vážne)</option></select> <select id="edOrder"><option value="near">po okolí</option><option value="worst">najhoršie prvé</option></select></div>
+<div><label><input type="checkbox" id="edAuto"> po „Správne“ / „Neexistuje“ prejsť na najbližšiu</label></div>
+${HAS_L ? '<div>Hľadať lampu č. <input id="edFind" style="width:80px" placeholder="číslo"> <button id="bFind" style="padding:2px 8px">Nájsť</button> <span id="edFound" style="color:var(--muted)"></span></div>' : ''}
 <div id="edInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:62px"></div>
 ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px">
@@ -258,7 +306,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
-${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
+${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
 <div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
@@ -272,13 +320,14 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
     if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
       const p = eff(sel), k = KON[sel], SIGN = isSign(sel);
-      const title = SIGN ? esc((p.k || []).join(' + ')) : p.c != null ? 'číslo ' + esc(p.c) + (p.n ? ' (' + p.k + '/' + p.n + ')' : '') + (p.h ? ' · ' + (+p.h) + ' m' : '') : 'nová lampa' + (p.h ? ' · ' + (+p.h) + ' m' : '');
+      const title = SIGN ? esc((p.k || []).join(' + ')) : p.c != null ? 'číslo ' + esc(p.c) + arms(sel, p) + (p.h ? ' · ' + (+p.h) + ' m' : '') : 'nová lampa' + arms(sel, p) + (p.h ? ' · ' + (+p.h) + ' m' : '');
       const sub = SIGN || p.c == null ? '' : `<br>${esc(p.ul || '')}${p.rvo ? ' · RVO ' + esc(p.rvo) : ''}${p.rot ? ' · natočenie ' + (p.rot > 0 ? '+' : '') + p.rot + '°' : ''} <span style="color:var(--muted);font-size:10px">${esc(sel)}</span>`;
-      $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] && (OPR[sel].del || reviewed(sel)) ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}<br>`
+      $('edInfo').innerHTML = `<b>${title}</b>${OPR[sel] && (OPR[sel].del || reviewed(sel)) ? (OPR[sel].del ? ' · <span style="color:#aaa">zmazaná</span>' : ' · <span style="color:#27c24c">skontrolovaná</span>') : ''}${sub}${armChips()}<br>`
         + (k ? k.d.map(d => '• ' + esc(d)).join('<br>') + (k.fix ? '<br><span style="color:var(--accent)">má návrh opravy (A)</span>' : '') : '<span style="color:var(--muted)">bez upozornenia</span>');
       if (SIGN && document.activeElement !== $('edCode')) $('edCode').value = (p.k || []).join(', ');
       arrow.visible = true; const h = heightAt(p.x, -p.y); arrow.position.set(p.x, (h === h ? h : 0) + 0.3, -p.y); arrow.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
     }
+    if (HAS_L) for (const b of ['bArmAdd', 'bArmDel']) $(b).style.display = sel && !isSign(sel) ? '' : 'none';
     if (HAS_S) { $('edCodeRow').style.display = !sel || isSign(sel) ? '' : 'none';
       $('bPin').style.display = sel && isSign(sel) ? '' : 'none';
       $('bPin').textContent = sel && eff(sel).lp ? 'Odpojiť od lampy (P)' : 'Pripnúť na lampu (P)'; }
@@ -297,10 +346,19 @@ ${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</bu
     bSave: () => { const data = BOTH ? { znacky: oprOf('znacky'), lampy: oprOf('lampy') } : oprOf(KINDS[0]);
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = BOTH ? 'opravy.json' : KINDS[0] + '_opravy.json'; a.click(); } };
   if (HAS_S) { acts.bPin = pin; acts.bMain = mainMode; }
+  if (HAS_L) { Object.assign(acts, { bArmAdd: addArm, bArmDel: removeArm, bFind: find });
+    $('edFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(); } else if (e.key === 'Escape') e.target.blur(); }; }
+  $('edInfo').addEventListener('click', e => { const id = e.target.dataset.arm; if (id) select(id, false); });
   if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
-  ['edFilter', 'edMin', 'edOrder', ...(BOTH ? ['edKind'] : [])].forEach(id => $(id).onchange = e => { e.target.blur(); history = []; render(); advance(); });
+  // voľby sa pamätajú v prehliadači; predvolene sa prechádzajú všetky neskontrolované po okolí
+  const pref = (k, d) => { try { return localStorage.getItem('ed_' + k) || d; } catch (e) { return d; } };
+  const setPref = (k, v) => { try { localStorage.setItem('ed_' + k, v); } catch (e) { } };
+  $('edFilter').value = pref('edFilter', 'new'); $('edOrder').value = pref('edOrder', 'near');
+  $('edAuto').checked = pref('edAuto', '1') === '1';
+  $('edAuto').onchange = e => { e.target.blur(); setPref('edAuto', e.target.checked ? '1' : '0'); };
+  ['edFilter', 'edMin', 'edOrder', ...(BOTH ? ['edKind'] : [])].forEach(id => $(id).onchange = e => { e.target.blur(); if (id === 'edFilter' || id === 'edOrder') setPref(id, e.target.value); history = []; render(); if (autoNext()) advance(); });
   if (HAS_S) $('edCode').onchange = () => { const k = $('edCode').value.split(',').map(s => s.trim()).filter(Boolean); if (sel && isSign(sel) && k.length) edit({ k }); };
 
   addEventListener('keydown', e => {
