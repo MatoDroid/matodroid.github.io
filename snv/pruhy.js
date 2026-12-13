@@ -125,7 +125,8 @@
   // ---------- panel
   const box = document.createElement('div');
   box.style.cssText = 'position:absolute;right:68px;top:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.55;z-index:4';
-  box.innerHTML = `<div style="display:flex;gap:6px"><b>Jazdné pruhy</b><span id="prStat" style="color:var(--muted)"></span></div>
+  box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>Jazdné pruhy</b><span id="prStat" style="color:var(--muted)"></span><button id="prFold" title="Zbaliť / rozbaliť" style="margin-left:auto;padding:2px 8px">▾</button></div>
+<div id="prBody">
 <div>Prechádzať <select id="prF"><option value="sus">dôležité neskontrolované</option><option value="sig">len svetelné križovatky</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
 <div id="prInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:50px"></div>
 <div style="margin:6px 0 2px">Pruhy ku križovatke (zľava doprava, klik = šípka):</div>
@@ -139,7 +140,7 @@
 <button id="pBack">← Späť (Shift+Tab)</button><button id="pSv">Street View (G)</button>
 <button id="pCam">Vycentrovať (V)</button><button id="pUndo">Vrátiť zmeny (Z)</button>
 <button id="pSave" style="grid-column:span 2">Stiahnuť opravy</button></div>
-<div style="color:var(--muted);margin-top:6px"><span style="color:#ff9d2e">Oranžové</span> = pruhy ku križovatke (smer jazdy je na obrazovke hore), <span style="color:#3d8bff">modré</span> = protismer. Klávesy <b>1–5</b> = počet pruhov ku križovatke, <b>Shift + 0–5</b> = protismer. Klik na šípku v mape ju mení. <span style="color:#ffd400">Žltú guľu</span> potiahni, kde sa pruhy začínajú.</div>`;
+<div style="color:var(--muted);margin-top:6px"><span style="color:#ff9d2e">Oranžové</span> = pruhy ku križovatke (smer jazdy je na obrazovke hore), <span style="color:#3d8bff">modré</span> = protismer. Klávesy <b>← →</b> = počet pruhov ku križovatke, <b>Shift + ← →</b> = protismer, <b>↑ ↓</b> = dĺžka úseku. Klik na šípku v mape ju mení. <span style="color:#ffd400">Žltú guľu</span> potiahni, kde sa pruhy začínajú.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -161,11 +162,13 @@
   box.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { b.blur(); if (sel) setN(b.dataset.n, eff(sel)[b.dataset.n] + (+b.dataset.s)); });
   const acts = { pOk: ok, pNext: advance, pBack: back, pSv: streetView, pCam: camTo, pUndo: reset, pSave: () => { const l = document.createElement('a'); l.href = URL.createObjectURL(new Blob([JSON.stringify(OPR)], { type: 'application/json' })); l.download = 'pruhy_opravy.json'; l.click(); } };
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
+  $('prFold').onclick = e => { e.currentTarget.blur(); const b = $('prBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
   $('prF').onchange = e => { e.target.blur(); history = []; sel = null; advance(); };
   addEventListener('keydown', e => {
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
-    const d = /^(Digit|Numpad)([0-6])$/.exec(e.code);
-    const f = d ? () => setN(e.shiftKey ? 'nout' : 'nin', +d[2]) : { Space: ok, Enter: ok, Tab: e.shiftKey ? back : advance, KeyG: streetView, KeyV: camTo, KeyZ: reset }[e.code];
+    // čísla 1-7 sú vrstvy mapy (všade rovnaké), preto počty pruhov menia šípky
+    const step = (k, s) => () => { if (sel) setN(k, eff(sel)[k] + s); }, side = e.shiftKey ? 'nout' : 'nin';
+    const f = { ArrowLeft: step(side, -1), ArrowRight: step(side, 1), ArrowUp: step('L', 5), ArrowDown: step('L', -5), Space: ok, Enter: ok, Tab: e.shiftKey ? back : advance, KeyG: streetView, KeyV: camTo, KeyZ: reset }[e.code];
     if (f) { e.preventDefault(); e.stopImmediatePropagation(); f(); }
   }, true);
   // ---------- myš: klik na šípku, ťahanie žltej gule

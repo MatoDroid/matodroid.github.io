@@ -25,7 +25,7 @@
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
   const GLB_VER = '20261212c';
-  let showObj = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
+  let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
   const TL = new THREE.TextureLoader();
@@ -86,7 +86,8 @@
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1)); g.computeBoundingSphere();
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture }));
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture, color: new THREE.Color(0.8, 0.8, 0.8) }));
+    terrainDetail(m.material);
     return m;
   }
   function disposeMesh(m) { if (!m) return; scene.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
@@ -96,15 +97,106 @@
     t.busy = true;
     try {
       const hd = await loadHeights(t, k);
-      const texture = await tex(`tiles/${t.name}/${k === 0 ? 'tex.jpg' : 'tex_lo.jpg'}`, true);
+      // ostrá textúra ostáva aj po zmene detailu (UV sú rovnaké); jpg sa načíta len kým ostrá nie je
+      const sharp = () => { const q = t.mesh && t.mesh.material.map; return q && q.isCanvasTexture ? q : null; };
+      const jpg = sharp() ? null : await tex(`tiles/${t.name}/${k === 0 ? 'tex.jpg' : 'tex_lo.jpg'}`, true);
+      const texture = sharp() || jpg;
       const m = buildTerrain(t, k, hd, texture);
+      if (sharp() === texture && t.mesh) t.mesh.material.map = null;   // nech ju disposeMesh nezruší
       scene.add(m);
       disposeMesh(t.mesh); t.mesh = m; t.lod = k;
       if (t.roofU) t.roofU.ortho.value = texture;   // strechy z ortofota sledujú aktuálnu textúru terénu
+      sharpTile(t, k);
       // uvoľni pamäť výšok vyšších detailov, ktoré už nepotrebujeme
       for (let q = 0; q < t.heights.length; q++) if (q !== k && q !== 3 && t.heights[q] && Math.abs(q - k) > 1) t.heights[q] = null;
     } catch (e) { console.warn('terén', t.name, e.message); }
     t.busy = false;
+  }
+
+  // ------------------------------------------------------------- ostré ortofoto
+  // Základ: štátna ortofotomozaika (WMS ZBGIS, © GKÚ, NLC) - celé územie. Navrch: mestské 10 cm ortofoto, kde existuje (inde sú dlaždice priehľadné).
+  // 1) každá dlaždica terénu dostane ostrejšiu textúru podľa vzdialenosti, 2) okolo stredu pohľadu sa kreslí ešte detailná vrstva (~10 cm).
+  const ZWMS = 'https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=1&STYLES=&CRS=EPSG:3857&FORMAT=image/jpeg';
+  const RES20 = 40075016.685578488 / (256 * 1048576), MERC0 = 20037508.342789244;   // m na pixel pri zoome 20, počiatok Web Mercator
+  const net = { run: 0, wait: [] };
+  async function getImg(url, urgent) {       // najviac 12 sťahovaní naraz; detail okolo kamery predbieha
+    if (net.run >= 12) await new Promise(r => urgent ? net.wait.unshift(r) : net.wait.push(r)); else net.run++;
+    try {
+      for (let pokus = 0; pokus < 2; pokus++) {      // pri výpadku siete ešte jeden pokus (404 sa neopakuje)
+        try { const r = await fetch(url); if (!r.ok) return null; const b = await r.blob(); return b.size < 900 ? null : await createImageBitmap(b); }   // < 900 B = prázdna priehľadná dlaždica
+        catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+      }
+      return null;
+    } finally { const n = net.wait.shift(); if (n) n(); else net.run--; }
+  }
+  // štvorec terénu [bx0, bx0+size] x [bz0, bz0+size] (svetové x, z) -> plátno W x W
+  async function sharpCanvas(bx0, bz0, size, W, z, base, alive, urgent, mesto) {
+    const [cv, x] = cvs(W, W); if (base) x.drawImage(base, 0, 0, W, W);
+    const ox = bx0 + size / 2, oy = -(bz0 + size / 2), m0 = merc(ox, oy), mx = merc(ox + 100, oy), my = merc(ox, oy + 100);
+    const a = (mx[0] - m0[0]) / 100, b = (my[0] - m0[0]) / 100, c = (mx[1] - m0[1]) / 100, d = (my[1] - m0[1]) / 100, det = a * d - b * c;   // na 1 km je prevod prakticky afinný
+    const i11 = d / det, i12 = -b / det, i21 = -c / det, i22 = a / det, k = W / size;
+    const place = (img, px, py, pw, ph) => {          // obrázok, ktorý v pixeloch zoomu 20 zaberá [px, px+pw] x [py, py+ph]
+      const sx = pw / img.width, sy = ph / img.height, dx = px - m0[0], dy = py - m0[1];
+      const e = (ox + i11 * dx + i12 * dy - bx0) * k, f = (-(oy + i21 * dx + i22 * dy) - bz0) * k;
+      x.setTransform(k * i11 * sx, -k * i21 * sx, k * i12 * sy, -k * i22 * sy, e, f);
+      x.drawImage(img, -0.4, -0.4, img.width + 0.8, img.height + 0.8);     // presah proti škáram medzi dlaždicami
+    };
+    const cs = [[0, 0], [size, 0], [0, size], [size, size]].map(([u, v]) => merc(bx0 + u, -(bz0 + v)));
+    const x0 = Math.min(...cs.map(q => q[0])), x1 = Math.max(...cs.map(q => q[0])), y0 = Math.min(...cs.map(q => q[1])), y1 = Math.max(...cs.map(q => q[1]));
+    const ww = Math.min(2560, Math.round(W * (x1 - x0) / (size / (RES20 * 0.657)))) || W, wh = Math.min(2560, Math.round(ww * (y1 - y0) / (x1 - x0)));
+    const wms = await getImg(`${ZWMS}&BBOX=${x0 * RES20 - MERC0},${MERC0 - y1 * RES20},${x1 * RES20 - MERC0},${MERC0 - y0 * RES20}&WIDTH=${ww}&HEIGHT=${wh}`, urgent);
+    if (!alive()) return null;
+    let got = 0; if (wms) { place(wms, x0, y0, x1 - x0, y1 - y0); got++; }
+    const f = 256 * (1 << (20 - z)), city = [];
+    if (mesto) for (let ty = Math.floor(y0 / f); ty <= Math.floor(y1 / f); ty++) for (let tx = Math.floor(x0 / f); tx <= Math.floor(x1 / f); tx++)
+      city.push(getImg(OURL + z + '/' + ty + '/' + tx, urgent).then(img => img && [img, tx * f, ty * f]));
+    for (const q of await Promise.all(city)) if (q) { place(q[0], q[1], q[2], f, f); got++; q[0].close(); }
+    if (wms) wms.close();
+    return got && alive() ? cv : null;
+  }
+  const sharpTex = (cv, enc) => { const t = new THREE.CanvasTexture(cv); t.encoding = enc; t.anisotropy = maxA; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
+  // textúry dlaždíc: poradie podľa vzdialenosti od kamery, dve naraz
+  const SHQ = []; let shRun = 0;
+  function sharpTile(t, k) { SHQ.push({ t, k, m: t.mesh }); pumpSharp(); }
+  async function pumpSharp() {
+    if (shRun >= 2 || !SHQ.length) return; shRun++;
+    const dist = j => rectDist(j.t, camera.position.x, camera.position.z) + j.k * 100;
+    SHQ.sort((p, q) => dist(p) - dist(q)); const { t, k, m } = SHQ.shift(), alive = () => t.mesh === m;
+    try {
+      if (alive()) {
+        const W = (TOUCH ? [1536, 768, 512, 384] : [2560, 1024, 640, 512])[k];
+        const cv = await sharpCanvas(t.c0 - HX - 0.5, t.r0 - HY - 0.5, 1001, W, [18, 17, 16, 15][k], m.material.map.image, alive, false, !ORTHO_ROOF.size || ORTHO_ROOF.has(t.name));
+        if (cv) { const tx = sharpTex(cv, THREE.sRGBEncoding); m.material.map.dispose(); m.material.map = tx; if (t.roofU) t.roofU.ortho.value = tx; }
+      }
+    } catch (e) { console.warn('ortofoto', t.name, e.message); }
+    shRun--; pumpSharp();
+  }
+  // detailná vrstva: spoločná pre všetky dlaždice terénu, mieša sa v shaderi (cesty a budovy ostávajú nad ňou)
+  const DET = { u: { dTex: { value: null }, dBox: { value: new THREE.Vector3(0, 0, 0) } }, key: '', c: null, gen: 0 };
+  function terrainDetail(m) {
+    m.onBeforeCompile = s => {
+      s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
+      s.vertexShader = 'varying vec2 vDXZ;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+      s.fragmentShader = 'varying vec2 vDXZ;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+vec2 duv = (vDXZ - dBox.xy) * dBox.z;
+if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
+  vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y));
+  diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dc).rgb * diffuse, dc.a);
+}`);
+    };
+    m.customProgramCacheKey = () => 'terrainDetail';
+  }
+  function detailUpdate() {
+    const cx = walk ? camera.position.x : controls.target.x, cz = walk ? camera.position.z : controls.target.z, d = walk ? 0 : camera.position.distanceTo(controls.target);
+    const L = d < 170 ? [20, 110] : d < 420 ? [19, 220] : null;
+    if (!L) { DET.u.dBox.value.z = 0; DET.key = ''; DET.c = null; DET.gen++; return; }
+    const [z, R] = L;
+    if (DET.key === z + '' && Math.hypot(cx - DET.c[0], cz - DET.c[1]) < R * 0.3) return;
+    DET.key = z + ''; DET.c = [cx, cz]; const gen = ++DET.gen, bx = cx - R, bz = cz - R;
+    const mesto = !ORTHO_ROOF.size || [...tiles.values()].some(t => ORTHO_ROOF.has(t.name) && rectDist(t, cx, cz) < R);
+    sharpCanvas(bx, bz, 2 * R, TOUCH ? 1536 : 2048, z, null, () => gen === DET.gen, true, mesto).then(cv => {
+      if (!cv) return; const old = DET.u.dTex.value; DET.u.dTex.value = sharpTex(cv, THREE.LinearEncoding); DET.u.dBox.value.set(bx, bz, 1 / (2 * R)); if (old) old.dispose();
+    });
   }
 
   // ------------------------------------------------------------- objekty (GLB)
@@ -125,14 +217,16 @@
     const u = t.roofU;
     if (m.normalMap) m.normalScale.set(.35, .35);
     m.onBeforeCompile = s => {
-      s.uniforms.ortho = u.ortho; s.uniforms.omask = u.omask; s.uniforms.oBox = u.oBox;
+      s.uniforms.ortho = u.ortho; s.uniforms.omask = u.omask; s.uniforms.oBox = u.oBox; s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
       s.vertexShader = 'varying vec2 vOXZ;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      s.fragmentShader = 'varying vec2 vOXZ;\nuniform sampler2D ortho;\nuniform sampler2D omask;\nuniform vec2 oBox;\n' + s.fragmentShader
+      s.fragmentShader = 'varying vec2 vOXZ;\nuniform sampler2D ortho;\nuniform sampler2D omask;\nuniform vec2 oBox;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 ouv = clamp((vOXZ - oBox) / 1001.0, 0.001, 0.999);
 vec2 ouvf = vec2(ouv.x, 1.0 - ouv.y);
 float om = texture2D(omask, ouvf).r;
 vec3 oc = sRGBToLinear(texture2D(ortho, ouvf)).rgb;
+vec2 duv = (vOXZ - dBox.xy) * dBox.z;   // zblízka aj na strechách detailná vrstva
+if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) { vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y)); oc = mix(oc, sRGBToLinear(dc).rgb, dc.a); }
 float ol = dot(oc, vec3(0.2126, 0.7152, 0.0722)); oc = mix(vec3(ol), oc, 0.85);
 diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += oc * 0.35 * om;');
@@ -155,6 +249,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       });
     });
   }
+  // v objekty.glb sú budovy (Budovy_*, Okna_Dvere_*) a zvyšok = cesty, mosty, voda, koľaje, značenie
+  const showParts = s => s.children.forEach(c => { c.visible = /^(Budovy|Okna_Dvere)/.test(c.name) ? showBld : showRoad; });
   function fixColors(root) {   // Blender exportuje farby do COLOR_1 (COLOR_0 je biele) -> pouzi COLOR_1
     root.traverse(o => { if (o.isMesh && o.geometry.attributes.color_1) { o.geometry.setAttribute('color', o.geometry.attributes.color_1); o.geometry.deleteAttribute('color_1'); } });
   }
@@ -238,7 +334,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   async function setObjects(t, want) {
     if (t.objBusy) return; t.objBusy = true;
     try {
-      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); s.visible = showObj; t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
+      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); showParts(s); t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
       else if (!want && t.obj) { disposeTree(t.obj); t.obj = null; }
     } catch (e) { console.warn('objekty', t.name, e.message); t.obj = false; }
     t.objBusy = false;
@@ -249,7 +345,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const st = MLOAD[n];
     if (want && st === undefined) {
       MLOAD[n] = 'busy';
-      try { const m = await loadGLB(`modely/${n}.glb`); if (m) { styleMaterials(m); wrapModels(m); m.visible = showObj; scene.add(m); MLOAD[n] = m; } else MLOAD[n] = false; }
+      try { const m = await loadGLB(`modely/${n}.glb`); if (m) { styleMaterials(m); wrapModels(m); m.visible = showBld; scene.add(m); MLOAD[n] = m; } else MLOAD[n] = false; }
       catch (e) { console.warn('model', n, e.message); MLOAD[n] = false; }
     } else if (!want && st && st !== 'busy') { disposeTree(st); delete MOBJ[n]; delete MLOAD[n]; }
   }
@@ -313,7 +409,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function pick(ev) {
     const r = canvas.getBoundingClientRect(), ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
     const rc = new THREE.Raycaster(); rc.setFromCamera(ndc, camera); const o = rc.ray.origin, d = rc.ray.direction; let t = 0, prev = 0;
-    let bd = Infinity, bp = null; tiles.forEach(tt => { if (tt.bridge && tt.bridge.length && tt.obj && tt.obj.visible) { const hh = rc.intersectObjects(tt.bridge, false); if (hh.length && hh[0].distance < bd && hh[0].face && hh[0].face.normal.clone().transformDirection(hh[0].object.matrixWorld).y > 0.5) { bd = hh[0].distance; bp = hh[0].point; } } });
+    let bd = Infinity, bp = null; tiles.forEach(tt => { if (tt.bridge && tt.bridge.length && tt.obj && showRoad) { const hh = rc.intersectObjects(tt.bridge, false); if (hh.length && hh[0].distance < bd && hh[0].face && hh[0].face.normal.clone().transformDirection(hh[0].object.matrixWorld).y > 0.5) { bd = hh[0].distance; bp = hh[0].point; } } });
     for (let i = 0; i < 6000; i++) {
       const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t, h = heightAt(x, z);
       if (bp && t >= bd) return { x: bp.x, z: bp.z, y: bp.y };
@@ -472,7 +568,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   });
   $('btnHome').addEventListener('click', () => { if (walk) exitWalk(); camera.position.set(-1500, 6500, 8500); controls.target.set(600, 500, -1200); controls.update(); });
   $('btnMin').addEventListener('click', () => { const p = $('panel'); p.classList.toggle('min'); $('btnMin').textContent = p.classList.contains('min') ? '☰' : '–'; });
-  $('lObj').addEventListener('change', e => { showObj = e.target.checked; tiles.forEach(t => { if (t.obj) t.obj.visible = showObj; }); for (const n in MLOAD) if (MLOAD[n] && MLOAD[n].isObject3D) MLOAD[n].visible = showObj; });
+  $('lBld').addEventListener('change', e => { showBld = e.target.checked; tiles.forEach(t => { if (t.obj) showParts(t.obj); }); for (const n in MLOAD) if (MLOAD[n] && MLOAD[n].isObject3D) MLOAD[n].visible = showBld; });
+  $('lRoad').addEventListener('change', e => { showRoad = e.target.checked; tiles.forEach(t => { if (t.obj) showParts(t.obj); }); });
+  // klávesové skratky vrstiev 1-7 (nie počas písania do políčka)
+  const LKEYS = ['lBld', 'lRoad', 'lTree', 'lLamp', 'lStop', 'lDz', 'lBus'];
+  addEventListener('keydown', e => {
+    const el = e.target; if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.tagName === 'INPUT' && !/checkbox|radio|range/.test(el.type)) return;
+    const n = /^(?:Digit|Numpad)([1-7])$/.exec(e.code); if (n) { e.preventDefault(); $(LKEYS[n[1] - 1]).click(); }
+  });
   $('lStop').addEventListener('change', e => { showStop = e.target.checked; tiles.forEach(t => { if (t.st) t.st.visible = showStop; }); });
   $('lLamp').addEventListener('change', e => { showLamp = e.target.checked; tiles.forEach(t => { if (t.lm) t.lm.visible = showLamp; }); });
   $('lTree').addEventListener('change', e => { showTree = e.target.checked; tiles.forEach(t => { if (t.tr) t.tr.visible = showTree; }); });
@@ -506,6 +609,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (t.mesh) nT++; if (t.obj) nO++; if (t.tr) nTr++; if (t.lod === 0) nL0++;
     });
     updateModels(cx, cz);
+    detailUpdate();
     $('stat').textContent = `dlaždice: ${nT}/${tiles.size} (detail 1 m: ${nL0}) · budovy: ${nO} · stromy: ${nTr}\nkamera: ${(camera.position.x).toFixed(0)}, ${(camera.position.y).toFixed(0)}, ${(camera.position.z).toFixed(0)}`;
     const dot = $('dot'), r = ov.getBoundingClientRect(); dot.style.left = ((camera.position.x + HX) / 6 / ov.naturalWidth * 100) + '%'; dot.style.top = ((camera.position.z + HY) / 6 / ov.naturalHeight * 100) + '%';
   }
@@ -730,7 +834,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   function updateBuses() {
     const d = BUS.data; let used = 0; const seen = new Set();
-    if (d && BUS.on && (showObj || walk)) {
+    if (d && BUS.on && (showRoad || walk)) {
       const now = busClock(), dow = now.getDay(), code = dow === 0 ? 'N' : dow === 6 ? 'S' : 'P';
       const m = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
       const dt = Math.max(0, Math.min(1, m - (BUS.lm === undefined ? m : BUS.lm))); BUS.lm = m;
@@ -1037,7 +1141,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   function updateSigns(now) {
     if (!DZ.data || now - DZ.last < 500) return; DZ.last = now;
-    const on = DZ.on && (showObj || walk), cx = camera.position.x, cz = camera.position.z, lim = 600 * detail;
+    const on = DZ.on && (showRoad || walk), cx = camera.position.x, cz = camera.position.z, lim = 600 * detail;
     DZ.data.forEach((p, i) => {
       const x = p.x, z = -p.y, near = on && Math.hypot(x - cx, z - cz) < lim;
       let g = DZ.posts[i];
@@ -1276,7 +1380,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     return out;
   }
   function smTick(force) {
-    if (!SM.plan) return; SM.g.visible = SM.ed || showObj || walk;
+    if (!SM.plan) return; SM.g.visible = SM.ed || showRoad || walk;
     const st = {}; for (const k in SM.plan) Object.assign(st, smState(0, k));
     SM.g.children.forEach(g => { const i = g.userData.i, s = SM.list[i]; if (!s) return; const on = st[i] === undefined ? 1 : st[i];
       if (!force && g.userData.on === on) return; g.userData.on = on; g.userData.face.material = smTex(Object.assign({}, s, { on })).m; });
