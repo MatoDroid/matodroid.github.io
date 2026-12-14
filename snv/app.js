@@ -24,6 +24,21 @@
     const ha = (((18.697374558 + 24.06570982441908 * d) % 24) * 15 + 20.566) * r - ra, la = 48.944 * r;
     return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) / r;
   }
+  const EMI = new Set();          // materiály, ktoré v noci svietia (okná, lampy)
+  let GLOWM = null, GLOW_BUILD = false, emiE = -1;
+  function buildGlow() {          // teplé svetlo pod každou pouličnou lampou (jeden Points objekt)
+    GLOW_BUILD = true;
+    fetch('lampy_body.json?v=' + GLB_VER).then(r => r.json()).then(a => {
+      const L = a.filter(b => !b.off), pos = new Float32Array(L.length * 3);
+      L.forEach((b, i) => { const h = heightAt(b.x, -b.y); pos[i * 3] = b.x; pos[i * 3 + 1] = (h === h ? h : 0) + 0.4; pos[i * 3 + 2] = -b.y; });
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
+      const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,205,130,1)'); gr.addColorStop(0.4, 'rgba(255,170,80,0.4)'); gr.addColorStop(1, 'rgba(255,150,60,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      GLOWM = new THREE.PointsMaterial({ size: 12, map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+      const pts = new THREE.Points(g, GLOWM); pts.frustumCulled = false; scene.add(pts);
+    }).catch(() => { });
+  }
   function updateNight(dt) {
     const now = Date.now();
     if (now - nightChk > 20000 || !nightChk) { nightChk = now; nightTgt = nightPref === 'on' ? 1 : nightPref === 'off' ? 0 : Math.min(1, Math.max(0, (2 - sunElev(now)) / 8)); }
@@ -31,6 +46,9 @@
     const c = SKY_D.clone().lerp(SKY_N, NIGHT);
     scene.background.copy(c); scene.fog.color.copy(c);
     hemi.intensity = 0.9 - 0.65 * NIGHT; sun.intensity = 0.95 - 0.9 * NIGHT;
+    if (Math.abs(NIGHT - emiE) > 0.002) { emiE = NIGHT; EMI.forEach(m => m.emissive.setRGB(1, 0.78, 0.5).multiplyScalar(0.85 * NIGHT)); }
+    if (NIGHT > 0.02 && !GLOW_BUILD && typeof IDX !== 'undefined' && IDX) buildGlow();
+    if (GLOWM) { GLOWM.opacity = 0.9 * NIGHT; GLOWM.visible = NIGHT > 0.02; }
   }
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.maxDistance = 16000; controls.minDistance = 3;
@@ -262,6 +280,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         if (/^Znacenie/i.test(m.name)) { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -3; m.side = THREE.DoubleSide; }
         m.metalness = 0; m.roughness = Math.max(m.roughness ?? 1, .7); if (/Voda/i.test(m.name)) m.roughness = .15;
         const sk = Object.keys(SPR).find(k => m.name.startsWith(k));
+        if (sk) EMI.add(m);   // okná (ploché okenné sprity) v noci svietia
         if (sk && !m.userData.s) { m.userData.s = 1; m.map = mt(SPR[sk], true); m.alphaTest = .5; m.color.setRGB(1, 1, 1); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.needsUpdate = true; }
         const k = Object.keys(DEFS).find(k => m.name.startsWith(k));
         if (k && !m.userData.s) { m.userData.s = 1; const [id, nrm, c] = DEFS[k]; m.map = mt(id + '_Color.jpg', true); if (nrm) { m.normalMap = mt(id + '_NormalGL.jpg', false); m.normalScale.set(.8, .8); } m.color.setRGB(c[0], c[1], c[2]); m.needsUpdate = true; }
@@ -388,7 +407,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   async function setLamps(t, want) {
     if (t.lmBusy) return; t.lmBusy = true;
     try {
-      if (want && t.lm === null) { const s = await loadGLB(`tiles/${t.name}/lampy.glb`); if (s) { s.visible = showLamp; t.lm = s; scene.add(s); } else t.lm = false; }
+      if (want && t.lm === null) { const s = await loadGLB(`tiles/${t.name}/lampy.glb`); if (s) { s.visible = showLamp; t.lm = s; scene.add(s); s.traverse(o => { if (o.isMesh) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m && m.emissive) EMI.add(m); }); }); } else t.lm = false; }
       else if (!want && t.lm) { disposeTree(t.lm); t.lm = null; }
     } catch (e) { t.lm = false; }
     t.lmBusy = false;
