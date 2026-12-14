@@ -8,10 +8,30 @@
   scene.background = new THREE.Color(0x9fbad0);
   scene.fog = new THREE.Fog(0x9fbad0, 1500, 9000);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 30000);
-  scene.add(new THREE.HemisphereLight(0xdfeaff, 0x6b6b55, 0.9));
+  const hemi = new THREE.HemisphereLight(0xdfeaff, 0x6b6b55, 0.9);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff1dd, 0.95);
   sun.position.set(-3000, 5000, 2000);
   scene.add(sun);
+  // nočný režim: podľa výšky slnka nad SNV (ako v Android Auto), alebo vynútený v paneli
+  const SKY_D = new THREE.Color(0x9fbad0), SKY_N = new THREE.Color(0x0a1426);
+  let NIGHT = 0, nightPref = localStorage.getItem('nocny') || 'auto', nightTgt = 0, nightChk = 0;
+  function sunElev(ms) {       // výška stredu slnka (°), zjednodušený NOAA algoritmus; zhodné s Sun.kt
+    const r = Math.PI / 180, d = ms / 86400000 + 2440587.5 - 2451545.0;
+    const g = ((357.529 + 0.98560028 * d) % 360) * r, q = (280.459 + 0.98564736 * d) % 360;
+    const l = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * r, e = (23.439 - 0.00000036 * d) * r;
+    const ra = Math.atan2(Math.cos(e) * Math.sin(l), Math.cos(l)), dec = Math.asin(Math.sin(e) * Math.sin(l));
+    const ha = (((18.697374558 + 24.06570982441908 * d) % 24) * 15 + 20.566) * r - ra, la = 48.944 * r;
+    return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) / r;
+  }
+  function updateNight(dt) {
+    const now = Date.now();
+    if (now - nightChk > 20000 || !nightChk) { nightChk = now; nightTgt = nightPref === 'on' ? 1 : nightPref === 'off' ? 0 : Math.min(1, Math.max(0, (2 - sunElev(now)) / 8)); }
+    NIGHT = Math.abs(nightTgt - NIGHT) < 0.01 ? nightTgt : NIGHT + (nightTgt - NIGHT) * Math.min(1, dt * 1.5);
+    const c = SKY_D.clone().lerp(SKY_N, NIGHT);
+    scene.background.copy(c); scene.fog.color.copy(c);
+    hemi.intensity = 0.9 - 0.65 * NIGHT; sun.intensity = 0.95 - 0.9 * NIGHT;
+  }
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.maxDistance = 16000; controls.minDistance = 3;
   function resize() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
@@ -585,6 +605,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   $('lStop').addEventListener('change', e => { showStop = e.target.checked; tiles.forEach(t => { if (t.st) t.st.visible = showStop; }); });
   $('lLamp').addEventListener('change', e => { showLamp = e.target.checked; tiles.forEach(t => { if (t.lm) t.lm.visible = showLamp; }); });
   $('lTree').addEventListener('change', e => { showTree = e.target.checked; tiles.forEach(t => { if (t.tr) t.tr.visible = showTree; }); });
+  $('nightSel').value = nightPref;
+  $('nightSel').addEventListener('change', e => { nightPref = e.target.value; localStorage.setItem('nocny', nightPref); nightChk = 0; });
   $('rng').addEventListener('input', e => { detail = parseFloat(e.target.value); $('rngv').textContent = detail.toFixed(1) + '×'; });
   const ov = $('ov');
   ov.addEventListener('click', ev => {
@@ -1485,7 +1507,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
-    update(now); updateBuses(); updateSigns(now); renderer.render(scene, camera);
+    updateNight(dt); update(now); updateBuses(); updateSigns(now); renderer.render(scene, camera);
   }
   (async function init() {
     try {
