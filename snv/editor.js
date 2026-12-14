@@ -82,8 +82,23 @@
   const KNOB = 6.4;                 // vzdialenosť otočného gombíka od stĺpika (pri mierke 1)
   const knobM = new THREE.MeshBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true, opacity: 0.95 });
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), knobM); knob.position.z = KNOB; knob.renderOrder = 1000; arrow.add(knob);
+  // číslo vybranej lampy priamo na mape; hneď za plátnom, aby ho panely prekryli
+  const tag = document.createElement('div'); tag.id = 'edTag';
+  tag.style.cssText = 'position:fixed;left:0;top:0;display:none;pointer-events:none;white-space:nowrap;font:bold 17px system-ui,sans-serif;color:#ffd400;background:rgba(0,0,0,.82);border:2px solid #ffd400;border-radius:8px;padding:2px 9px';
+  canvas.after(tag);
+  const tv = new THREE.Vector3(), tk = new THREE.Vector3();
+  function placeTag() {             // na opačnú stranu od šípky, nech nezakrýva otočný gombík
+    tv.copy(arrow.position).project(camera);
+    if (!arrow.visible || !tag.textContent || tv.z > 1) { tag.style.display = 'none'; return; }
+    knob.getWorldPosition(tk).project(camera); tag.style.display = 'block';
+    const W = innerWidth / 2, H = innerHeight / 2, x = (tv.x + 1) * W, y = (1 - tv.y) * H;
+    let dx = x - (tk.x + 1) * W, dy = y - (1 - tk.y) * H; const n = Math.hypot(dx, dy);
+    if (n < 1) { dx = 0; dy = -1; } else { dx /= n; dy /= n; }
+    const r = 26 + Math.abs(dx) * tag.offsetWidth / 2 + Math.abs(dy) * tag.offsetHeight / 2;
+    tag.style.transform = `translate(${Math.round(x + dx * r - tag.offsetWidth / 2)}px,${Math.round(y + dy * r - tag.offsetHeight / 2)}px)`;
+  }
   // veľkosť šípky podľa vzdialenosti kamery, aby sa dala vždy chytiť
-  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); requestAnimationFrame(fit); })();
+  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); placeTag(); requestAnimationFrame(fit); })();
 
   // ---------- výber a poradie
   let sel = null, mode = '', view = 'top', history = [];
@@ -320,6 +335,8 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     for (const id in KON) if (ITEMS.has(id) && KON[id].s >= minScore()) { total++; if (reviewed(id)) done++; }
     for (const id in OPR) nd++;
     $('edStat').textContent = SADA ? `sada: ${SADA.filter(reviewed).length}/${SADA.length} hotových` : `${done}/${total} · uložených ${nd}`;
+    const q = sel && !isSign(sel) ? eff(sel) : null;          // štítok s číslom len pri lampách
+    tag.textContent = q ? (q.c != null && q.c !== '' ? String(q.c) : 'nová') + arms(sel, q).split(' · ')[0] : '';
     if (!sel) { $('edInfo').innerHTML = 'Nič nie je vybrané. Stlač Tab.'; arrow.visible = false; }
     else {
       const p = eff(sel), k = KON[sel], SIGN = isSign(sel);
