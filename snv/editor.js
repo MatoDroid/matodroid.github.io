@@ -50,9 +50,10 @@
   // ---------- kreslenie
   const root = new THREE.Group(); scene.add(root);
   const shown = new Map();
-  const RING = new THREE.RingGeometry(0.45, 0.7, 20); RING.rotateX(-Math.PI / 2);
-  const MAT = {}; const mat = c => MAT[c] || (MAT[c] = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.9 }));
-  const colorOf = id => reviewed(id) ? (OPR[id].del ? 0x555555 : 0x27c24c) : (SADA ? SADA.includes(id) : KON[id]) ? 0xff3b30 : 0xffffff;
+  const RING = new THREE.RingGeometry(0.45, 0.9, 28); RING.rotateX(-Math.PI / 2);
+  const EDGE = new THREE.RingGeometry(0.33, 1.04, 28); EDGE.rotateX(-Math.PI / 2);   // tmavý lem, nech kruh vidno aj na svetlom ortofote
+  const MAT = {}; const mat = c => MAT[c] || (MAT[c] = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 1 }));
+  const colorOf = id => reviewed(id) ? (OPR[id].del ? 0x777777 : 0x00e640) : (SADA ? SADA.includes(id) : KON[id]) ? 0xff1414 : 0x0057ff;
   const POLEG = new THREE.CylinderGeometry(0.07, 0.11, 1, 8); POLEG.translate(0, 0.5, 0);
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const POLEM = new THREE.MeshLambertMaterial({ color: 0x55585c }), HEADM = new THREE.MeshLambertMaterial({ color: 0xd8d8c8, emissive: 0x555540 });
@@ -67,6 +68,7 @@
   function make(id) {
     const p = eff(id), g = new THREE.Group();
     if (!p.del) g.add(isSign(id) ? A.makePost(p) : lamp(p));
+    const e = new THREE.Mesh(EDGE, mat(0x101010)); e.renderOrder = 996; e.position.y = 0.19; g.add(e);
     const r = new THREE.Mesh(RING, mat(colorOf(id))); r.renderOrder = 997; r.position.y = 0.2; g.add(r);
     g.traverse(o => { if (o.isMesh && o.renderOrder < 20) o.renderOrder = 20; });   // stĺpiky kresliť až po ortofote
     g.userData.id = id; return g;
@@ -326,7 +328,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
 ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
-<div class="kbdhelp" style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
+<div class="kbdhelp" style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, modrý = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
