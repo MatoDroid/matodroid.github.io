@@ -24,7 +24,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261214a';
+  const GLB_VER = '20261214b';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
@@ -202,7 +202,7 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   // ------------------------------------------------------------- objekty (GLB)
   const dl = new THREE.DRACOLoader(); dl.setDecoderPath('lib/draco/'); dl.setDecoderConfig({ type: 'wasm' });
   const gl = new THREE.GLTFLoader(); gl.setDRACOLoader(dl);
-  const DEFS = { Budova_Strecha: ['RoofNeutral', true, [1, 1, 1]], Budova_Stena: ['PaintedPlaster017', true, [1, 1, 1]], Budova_Panel: ['Panel', true, [1, 1, 1]], Budova_Hala: ['Hala', true, [1, 1, 1]], Budova_Skridla: ['Skridla', true, [1, 1, 1]], Budova_Tehla: ['Tehla', true, [1, 1, 1]], Budova_Drevo: ['Drevo', true, [1, 1, 1]], Cesta_Asfalt: ['Asphalt031', true, [.5, .5, .52]], Cesta_Makadam: ['Ground081', false, [1, 1, 1]], Chodnik: ['Zamkova', true, [1, 1, 1]], Beton: ['Concrete034', false, [1, 1, 1]], Trat: ['Trat', false, [.9, .9, .9]] };
+  const DEFS = { Budova_Strecha: ['RoofNeutral', true, [1, 1, 1]], Budova_Stena: ['PaintedPlaster017', true, [1, 1, 1]], Budova_Panel: ['Panel', true, [1, 1, 1]], Budova_Hala: ['Hala', true, [1, 1, 1]], Budova_Skridla: ['Skridla', true, [1, 1, 1]], Cesta_Asfalt: ['Asphalt031', true, [.5, .5, .52]], Cesta_Makadam: ['Ground081', false, [1, 1, 1]], Chodnik: ['Zamkova', true, [1, 1, 1]], Beton: ['Concrete034', false, [1, 1, 1]], Trat: ['Trat', false, [.9, .9, .9]] };
   const SPR = { OknoDom: 'okno_dom.png', OknoOkenice: 'okno_okenice.png', Lodzia: 'lodzia.png', Okno: 'okno.png', Dvere: 'dvere.png' };   // OknoDom/Okenice musia byť pred Okno (porovnáva sa začiatok názvu)
   const mtex = new Map();
   function mt(f, srgb) { if (!mtex.has(f)) { const t = TL.load('tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxA; if (srgb) t.encoding = THREE.sRGBEncoding; mtex.set(f, t); } return mtex.get(f); }
@@ -311,7 +311,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const sel = $('edSel'); sel.innerHTML = Object.keys(MINFO).map(n => `<option>${n}</option>`).join('');
     sel.onchange = edRefresh; $('edOut').onchange = edRefresh;
     $('edGo').onclick = () => {
-      const i = MINFO[sel.value], y = (typeof heightAt === 'function' ? heightAt(i.c0[0], -i.c0[1]) : 0) || i.zbase || 0;
+      const i = MINFO[sel.value]; if (window.__gps && window.__gps.look) window.__gps.look(i.c0[0], i.c0[1]); const y = (typeof heightAt === 'function' ? heightAt(i.c0[0], -i.c0[1]) : 0) || i.zbase || 0;
       controls.target.set(i.c0[0], y, -i.c0[1]); camera.position.set(i.c0[0] - 30, y + 70, -i.c0[1] + 70); controls.update(); edRefresh();
     };
     document.querySelectorAll('#edit [data-k]').forEach(b => {   // pri držaní tlačidla sa opakuje
@@ -329,6 +329,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     };
     $('btnEdit').onclick = () => { const e = $('edit'); e.style.display = e.style.display === 'block' ? 'none' : 'block'; edRefresh(); };
     if (/budov/i.test(location.search)) $('btnEdit').style.display = 'block';   // tlačidlo len s ?budovy v adrese
+    $('edit').classList.add('edpanel');
+    window.__edGps = { nearest: p => {   // najbližší importovaný model k polohe
+      let best = null, bd = Infinity; for (const n in MINFO) { const c = MINFO[n].c0, d = Math.hypot(c[0] - p.x, c[1] - p.y); if (d < bd) { bd = d; best = n; } }
+      if (!best) return; sel.value = best; $('edit').style.display = 'block'; edRefresh(); window.__gps.say(`${best} · ${Math.round(bd)} m`); } };
+    if (window.__app) window.__app.edGps = window.__edGps;
   }
   edInit();
   async function setObjects(t, want) {
@@ -492,12 +497,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     try { canvas.setPointerCapture(ev.pointerId); } catch (e) { }
     if (fingers.size === 1) {
       startPan(fingers.get(ev.pointerId));
-      press = setTimeout(() => { const f = fingers.get(ev.pointerId); if (f && f.maxR < 8 && fingers.size === 1 && G && G.mode === 'pan') { const p = pick({ clientX: f.x, clientY: f.y }); if (p) { navigator.vibrate && navigator.vibrate(30); fingers.clear(); G = null; enterWalk(p.x, p.z, undefined, p.y); } } }, 650);
+      press = setTimeout(() => { const f = fingers.get(ev.pointerId); if (f && f.maxR < 8 && fingers.size === 1 && G && G.mode === 'pan' && !window.__grab) { const p = pick({ clientX: f.x, clientY: f.y }); if (p) { navigator.vibrate && navigator.vibrate(30); fingers.clear(); G = null; enterWalk(p.x, p.z, undefined, p.y); } } }, 650);
     } else if (fingers.size === 2) { clearTimeout(press); startTwo(); } else { clearTimeout(press); }
   }, true);
   window.addEventListener('pointermove', ev => {
     if (walk) { if (drag && drag.id === ev.pointerId) { const k = ev.pointerType === 'touch' ? 0.005 : 0.004; yaw -= (ev.clientX - drag.x) * k; pitch = clamp(pitch - (ev.clientY - drag.y) * k, -1.3, 1.3); drag.x = ev.clientX; drag.y = ev.clientY; applyLook(); } return; }
     const f = fingers.get(ev.pointerId); if (!f || !G) return;
+    if (window.__grab) return;   // prst ťahá položku v editore, mapa stojí
     f.x = ev.clientX; f.y = ev.clientY; f.maxR = Math.max(f.maxR, Math.hypot(f.x - f.x0, f.y - f.y0));
     if (G.mode === 'pan') {
       if (f.id !== G.id || f.maxR <= 10 && !G.started) return;
@@ -1413,7 +1419,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     $('smMove').onclick = () => { if (SM.sel >= 0) { SM.mode = 'move'; if (narrow()) smMin(true); smRender(); ortUpdate(); } };
     setInterval(ortUpdate, 700);
     $('smSel').onchange = e => { SM.sel = +e.target.value; smRender(); };
-    $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
+    $('smGo').onclick = () => { const s = SM.list[SM.sel]; if (!s) return; if (window.__gps && window.__gps.look) window.__gps.look(s.x, s.y); const h = heightAt(s.x, -s.y) || 0; const dx = Math.cos(s.a), dy = Math.sin(s.a); controls.target.set(s.x, h, -s.y); camera.position.set(s.x + dx * 25, h + 18, -(s.y + dy * 25)); controls.update(); };
     document.querySelectorAll('input[name=smT]').forEach(r => r.onchange = () => smChange(s => { s.t = r.value; if (s.t === 'sipka') { s.s = [(s.s || []).includes('L') && !(s.s || []).includes('R') ? 'L' : 'R']; s.arm = 0; } else if (s.t !== 'auto') { s.s = []; s.arm = 0; } else if (!s.s || !s.s.length) s.s = ['S']; }));
     ['L', 'S', 'R'].forEach(d => $('sm' + d).onchange = () => smChange(s => { if (s.t === 'auto') s.s = ['L', 'S', 'R'].filter(q => $('sm' + q).checked); else if (s.t === 'sipka') s.s = [d === 'L' ? 'L' : 'R']; }));
     $('smArm').onchange = () => smChange(s => { s.arm = s.t === 'auto' ? Math.max(0, +$('smArm').value || 0) : 0; });
@@ -1442,6 +1448,21 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     };
     // klik do mapy (bez ťahania) pri pridávaní/presúvaní; klik na semafor ho vyberie
     let down = null;
+    $('sem').classList.add('edpanel');
+    window.__app.smGps = {
+      nearest: p => {
+        let best = -1, bd = Infinity; SM.list.forEach((s, i) => { const d = Math.hypot(s.x - p.x, s.y - p.y); if (d < bd) { bd = d; best = i; } });
+        if (best < 0) return; SM.sel = best; $('sem').style.display = 'block'; smRender(); ortUpdate(); window.__gps.say(`semafor ${best + 1} · ${Math.round(bd)} m`);
+      },
+      moveHere: p => {
+        const s = SM.list[SM.sel]; if (!s) return window.__gps.say('Najprv vyber semafor.');
+        const dx = p.x - s.x, dy = p.y - s.y;
+        if (!confirm(`Presunúť celý stĺp na tvoju polohu? Posun ${Math.hypot(dx, dy).toFixed(1)} m, presnosť polohy ±${Math.round(p.acc)} m.`)) return;
+        smPole(SM.sel).forEach(i => { const q = SM.list[i]; q.x = Math.round((q.x + dx) * 100) / 100; q.y = Math.round((q.y + dy) * 100) / 100; }); smStore(); smRender();
+      },
+      face: h => { if (!SM.list[SM.sel]) return window.__gps.say('Najprv vyber semafor.'); smTurn(s => { s.a = h + Math.PI; }); window.__gps.say('Líce otočené oproti mobilu – mier mobilom na semafor.'); },
+      data: () => ({ name: 'semafory.json', text: out() })
+    };
     canvas.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
     canvas.addEventListener('pointerup', e => {
       if (!down || $('sem').style.display !== 'block') return; const d = down; down = null;
@@ -1473,7 +1494,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
       // štart: centrum mesta (dlaždica 3_6)
-      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, updateBuses, makePost, pick, merc, ortUpdate }; smInit();
+      flyTo(821, -1709, 1400); window.__app = { tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
       $('loader').style.display = 'none'; requestAnimationFrame(loop);
     } catch (e) { $('lmsg').textContent = 'Chyba: ' + e.message; console.error(e); }
   })();

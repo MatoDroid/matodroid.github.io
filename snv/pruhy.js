@@ -97,15 +97,15 @@
   // ---------- poradie
   const inQ = id => { const f = $('prF').value, a = ITEMS.get(id); if (f === 'all') return true; if (OPR[id]) return false; if (f === 'new') return true; if (f === 'sig') return !!a.sig; return a.s >= 2 || !!a.sig || a.nin > 1; };
   function nextId(from) {
-    const p = from ? ITEMS.get(from).path[0] : [controls.target.x, -controls.target.z]; let best = null, bd = Infinity;
+    const G = window.__gps, gp = G && G.pos; const p = gp ? [gp.x, gp.y] : from ? ITEMS.get(from).path[0] : [controls.target.x, -controls.target.z]; let best = null, bd = Infinity;
     for (const [id, a] of ITEMS) {
       if (id === from || !inQ(id) || ($('prF').value === 'all' && history.includes(id))) continue;
-      const d = Math.hypot(a.path[0][0] - p[0], a.path[0][1] - p[1]) - (a.sig ? 1e6 : 0);     // najprv svetelné, potom po okolí
+      const d = Math.hypot(a.path[0][0] - p[0], a.path[0][1] - p[1]) - (a.sig && !gp ? 1e6 : 0);     // najprv svetelné, potom po okolí; v teréne len podľa vzdialenosti
       if (d < bd) { bd = d; best = id; }
     }
     return best;
   }
-  function select(id) { sel = id; render(); camTo(); setTimeout(() => { if (sel === id) { draw(); camTo(); } }, 1500); }
+  function select(id) { sel = id; render(); camTo(); if (window.__gps && window.__gps.look) { const f = frame(ITEMS.get(id), 22); window.__gps.look(f.x, f.y); } setTimeout(() => { if (sel === id) { draw(); camTo(); } }, 1500); }
   const advance = () => { if (sel) history.push(sel); const n = nextId(sel); if (n) select(n); else { sel = null; render(); } };
   const back = () => { const id = history.pop(); if (id) select(id); };
   function change(patch) {
@@ -123,11 +123,11 @@
     window.open(`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${la.toFixed(6)},${lo.toFixed(6)}&heading=${hd.toFixed(0)}&fov=80`, 'sv');
   }
   // ---------- panel
-  const box = document.createElement('div');
+  const box = document.createElement('div'); box.className = 'edpanel';
   box.style.cssText = 'position:absolute;right:68px;top:12px;width:340px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.55;z-index:4';
   box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>Jazdné pruhy</b><span id="prStat" style="color:var(--muted)"></span><button id="prFold" title="Zbaliť / rozbaliť" style="margin-left:auto;padding:2px 8px">▾</button></div>
-<div id="prBody">
-<div>Prechádzať <select id="prF"><option value="sus">dôležité neskontrolované</option><option value="sig">len svetelné križovatky</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
+<div id="prBody" class="edbody">
+<div class="edset">Prechádzať <select id="prF"><option value="sus">dôležité neskontrolované</option><option value="sig">len svetelné križovatky</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
 <div id="prInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:50px"></div>
 <div style="margin:6px 0 2px">Pruhy ku križovatke (zľava doprava, klik = šípka):</div>
 <div id="prLanes" style="display:flex;gap:4px"></div>
@@ -140,7 +140,7 @@
 <button id="pBack">← Späť (Shift+Tab)</button><button id="pSv">Street View (G)</button>
 <button id="pCam">Vycentrovať (V)</button><button id="pUndo">Vrátiť zmeny (Z)</button>
 <button id="pSave" style="grid-column:span 2">Stiahnuť opravy</button></div>
-<div style="color:var(--muted);margin-top:6px"><span style="color:#ff9d2e">Oranžové</span> = pruhy ku križovatke (smer jazdy je na obrazovke hore), <span style="color:#3d8bff">modré</span> = protismer. Klávesy <b>← →</b> = počet pruhov ku križovatke, <b>Shift + ← →</b> = protismer, <b>↑ ↓</b> = dĺžka úseku. Klik na šípku v mape ju mení. <span style="color:#ffd400">Žltú guľu</span> potiahni, kde sa pruhy začínajú.</div></div>`;
+<div class="kbdhelp" style="color:var(--muted);margin-top:6px"><span style="color:#ff9d2e">Oranžové</span> = pruhy ku križovatke (smer jazdy je na obrazovke hore), <span style="color:#3d8bff">modré</span> = protismer. Klávesy <b>← →</b> = počet pruhov ku križovatke, <b>Shift + ← →</b> = protismer, <b>↑ ↓</b> = dĺžka úseku. Klik na šípku v mape ju mení. <span style="color:#ffd400">Žltú guľu</span> potiahni, kde sa pruhy začínajú.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -174,8 +174,9 @@
   // ---------- myš: klik na šípku, ťahanie žltej gule
   const rc = new THREE.Raycaster(), v = new THREE.Vector3(); let down = null, drag = false;
   const ray = e => { const r = canvas.getBoundingClientRect(); rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera); };
-  function onHandle(e) { if (!handle) return false; const r = canvas.getBoundingClientRect(); v.copy(handle.position).project(camera); return v.z < 1 && Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY) < 22; }
-  canvas.addEventListener('pointerdown', e => { if (e.button !== 0) return; down = { x: e.clientX, y: e.clientY }; if (onHandle(e)) { drag = true; controls.enabled = false; } }, true);
+  function onHandle(e) { if (!handle) return false; const r = canvas.getBoundingClientRect(); v.copy(handle.position).project(camera); return v.z < 1 && Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY) < (e.pointerType === 'touch' ? 34 : 22); }
+  canvas.addEventListener('pointerdown', e => { if (e.button !== 0) return; down = { x: e.clientX, y: e.clientY }; if (e.isPrimary && onHandle(e)) { drag = true; window.__grab = true; controls.enabled = false; } }, true);
+  addEventListener('pointercancel', () => { drag = false; down = null; window.__grab = false; controls.enabled = true; });
   addEventListener('pointermove', e => {
     if (!drag) { if (e.target === canvas) { ray(e); canvas.style.cursor = onHandle(e) ? 'grab' : rc.intersectObjects(arrows)[0] ? 'pointer' : ''; } return; }
     const p = A.pick(e); if (!p) return; const a = ITEMS.get(sel), total = len(a); let best = 0, bd = Infinity;
@@ -184,11 +185,19 @@
   });
   addEventListener('pointerup', e => {
     const d = down; down = null;
-    if (drag) { drag = false; controls.enabled = true; return; }
-    if (!d || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+    if (drag) { drag = false; window.__grab = false; controls.enabled = true; return; }
+    if (!d || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > (e.pointerType === 'touch' ? 12 : 6)) return;
     ray(e); const h = rc.intersectObjects(arrows)[0]; if (h) cycle(h.object.userData.lane, 1);
   });
   canvas.addEventListener('dblclick', e => e.stopImmediatePropagation(), true);
+  if (window.__gps) window.__gps.register({
+    nearest: q => {                  // príjazd ku križovatke, na ktorom (alebo pri ktorom) stojíš
+      let best = null, bd = Infinity;
+      for (const [id, a] of ITEMS) { const max = Math.min(60, len(a)); for (let s = 8; s <= max; s += 4) { const t = ptAt(a, s), d = Math.hypot(t[0] - q.x, t[1] - q.y); if (d < bd) { bd = d; best = id; } } }
+      if (!best) return; if (sel && sel !== best) history.push(sel); select(best); window.__gps.say(`príjazd ${Math.round(bd)} m od teba`);
+    },
+    data: () => ({ name: 'pruhy_opravy.json', text: JSON.stringify(OPR) })
+  });
   setInterval(() => { window.__orto = true; A.ortUpdate(); }, 700);
   window.__pr = { OPR, ITEMS, eff, select, get sel() { return sel; } };
   advance();

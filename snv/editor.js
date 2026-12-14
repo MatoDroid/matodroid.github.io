@@ -91,7 +91,8 @@
   const inQueue = id => { if (BOTH && $('edKind').value && KOF.get(id) !== $('edKind').value) return false; const f = $('edFilter').value; if (f === 'all') return true; if (reviewed(id)) return false; return f === 'new' || (KON[id] && KON[id].s >= minScore()); };
   function nextId(from, skip = new Set(history)) {     // navštívené sa preskočia, kým ostáva niečo nenavštívené
     if (SADA) { const i = SADA.indexOf(from); for (let n = 1; n <= SADA.length; n++) { const id = SADA[(i + n) % SADA.length]; if (id !== from && !reviewed(id)) return id; } return null; }
-    const p = from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
+    const G = window.__gps;           // v teréne sa berie najbližšia k tebe, nie k predošlej položke
+    const p = G && G.pos ? G.pos : from ? eff(from) : { x: controls.target.x, y: -controls.target.z };
     let best = null, bd = Infinity;
     const worst = $('edOrder').value === 'worst';
     for (const id of ITEMS.keys()) {
@@ -114,7 +115,7 @@
     const p = eff(sel); let h = heightAt(p.x, -p.y); if (h !== h) h = controls.target.y;
     const d = new THREE.Vector3(p.x, h, -p.y).sub(controls.target); controls.target.add(d); camera.position.add(d); controls.update();
   }
-  function select(id, move) { sel = id; mode = ''; if (HAS_S) armsG.clear(); render(); if (!move) return; const go = move === 'pan' ? panTo : camTo; go(); setTimeout(() => { if (sel === id) go(); }, 1200); }
+  function select(id, move) { sel = id; mode = ''; if (HAS_S) armsG.clear(); render(); if (!move) return; if (window.__gps && window.__gps.look) { const q = eff(id); window.__gps.look(q.x, q.y); } const go = move === 'pan' ? panTo : camTo; go(); setTimeout(() => { if (sel === id) go(); }, 1200); }
   function advance() { const prev = sel, first = !prev && !history.length; if (prev) history.push(prev); const n = nextId(prev); if (n) select(n, first ? true : 'pan'); else { sel = null; render(); } }
   const autoNext = () => $('edAuto').checked;
 
@@ -288,15 +289,17 @@
 
   // ---------- panel
   const box = document.createElement('div');
-  box.id = 'edBox';
+  box.id = 'edBox'; box.className = 'edpanel';
   box.style.cssText = 'position:absolute;right:68px;top:12px;width:330px;max-height:calc(100% - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;font-size:12px;line-height:1.55;z-index:4';
   box.innerHTML = `<div style="display:flex;align-items:center;gap:6px"><b>${BOTH ? 'Značky a lampy' : HAS_S ? 'Kontrola značiek' : 'Kontrola lámp'}</b><span id="edStat" style="color:var(--muted)"></span><button id="edFold" style="margin-left:auto;padding:2px 8px">▾</button></div>
-<div id="edBody">
+<div id="edBody" class="edbody">
+<div class="edset">
 ${BOTH ? '<div>Typ <select id="edKind"><option value="">značky aj lampy</option><option value="znacky">len značky</option><option value="lampy">len lampy</option></select></div>' : ''}
 <div>Prechádzať <select id="edFilter"><option value="sus">podozrivé neskontrolované</option><option value="new">všetky neskontrolované</option><option value="all">všetky</option></select></div>
 <div>Závažnosť od <select id="edMin"><option value="1">1 (všetko)</option><option value="2" selected>2</option><option value="3">3 (len vážne)</option></select> <select id="edOrder"><option value="near">po okolí</option><option value="worst">najhoršie prvé</option></select></div>
 <div><label><input type="checkbox" id="edAuto"> po „Správne“ / „Neexistuje“ prejsť na najbližšiu</label></div>
 ${HAS_L ? '<div>Hľadať lampu č. <input id="edFind" style="width:80px" placeholder="číslo"> <button id="bFind" style="padding:2px 8px">Nájsť</button> <span id="edFound" style="color:var(--muted)"></span></div>' : ''}
+</div>
 <div id="edInfo" style="border-top:1px solid var(--line);margin-top:6px;padding-top:6px;min-height:62px"></div>
 ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeholder="zhora nadol, čiarkou"></label>' : ''}
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:6px">
@@ -308,7 +311,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
 ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
-<div style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
+<div class="kbdhelp" style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, biely = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -342,9 +345,24 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
   const toggleView = () => { view = view === 'top' ? 'drv' : 'top'; window.__ortoTop = view === 'top'; A.ortUpdate(); camTo(); render(); };
   const back = () => { const id = history.pop(); if (id && ITEMS.has(id)) select(id, true); };
   const setMode = m => { mode = mode === m ? '' : m; render(); };
+  function fileData() { return { name: BOTH ? 'opravy.json' : KINDS[0] + '_opravy.json', text: JSON.stringify(BOTH ? { znacky: oprOf('znacky'), lampy: oprOf('lampy') } : oprOf(KINDS[0])) }; }
+  function nearestTo(p) {            // najbližšia existujúca položka k tvojej polohe (aj už skontrolovaná)
+    const kind = BOTH ? $('edKind').value : ''; let best = null, bd = Infinity;
+    for (const id of ITEMS.keys()) { if (dead(id) || kind && KOF.get(id) !== kind) continue; const q = eff(id); if (q.x === undefined) continue; const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = id; } }
+    if (!best) return; if (sel && sel !== best) history.push(sel); select(best, 'pan'); window.__gps.say(`${isSign(best) ? 'značka' : 'lampa'} ${Math.round(bd)} m od teba`);
+  }
+  function moveHere(p) {
+    if (!sel) return window.__gps.say('Najprv vyber položku.'); const q = eff(sel);
+    if (!confirm(`Presunúť na tvoju polohu? Posun ${Math.hypot(p.x - q.x, p.y - q.y).toFixed(1)} m, presnosť polohy ±${Math.round(p.acc)} m.`)) return;
+    edit({ x: r2(p.x), y: r2(p.y) });
+  }
+  function faceHere(h) {             // lampa: mobil mieri po výložníku; značka: mobil mieri na jej líce
+    if (!sel) return window.__gps.say('Najprv vyber položku.'); const s = isSign(sel);
+    edit({ a: r3(s ? h + Math.PI : h) }); window.__gps.say(s ? 'Natočené: mieril si na líce značky. Doladíš ⟲ ⟳.' : 'Natočené: mieril si po výložníku od stĺpa. Doladíš ⟲ ⟳.');
+  }
+  if (window.__gps) window.__gps.register({ nearest: nearestTo, moveHere, face: faceHere, data: fileData });
   const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
-    bSave: () => { const data = BOTH ? { znacky: oprOf('znacky'), lampy: oprOf('lampy') } : oprOf(KINDS[0]);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = BOTH ? 'opravy.json' : KINDS[0] + '_opravy.json'; a.click(); } };
+    bSave: () => { const d = fileData(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([d.text], { type: 'application/json' })); a.download = d.name; a.click(); } };
   if (HAS_S) { acts.bPin = pin; acts.bMain = mainMode; }
   if (HAS_L) { Object.assign(acts, { bArmAdd: addArm, bArmDel: removeArm, bFind: find });
     $('edFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(); } else if (e.key === 'Escape') e.target.blur(); }; }
@@ -373,7 +391,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
   const rc = new THREE.Raycaster(), v = new THREE.Vector3();
   function hitId(e) {              // najbližší stĺpik na obrazovke (do 18 px od päty) alebo zásah lúčom
     const r = canvas.getBoundingClientRect(), kind = BOTH ? $('edKind').value : '', hit = [];
-    shown.forEach((g, id) => { if (!g.visible || kind && KOF.get(id) !== kind) return; v.copy(g.position).project(camera); if (v.z > 1) return; const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY); if (d < 18) hit.push([d, id]); });
+    shown.forEach((g, id) => { if (!g.visible || kind && KOF.get(id) !== kind) return; v.copy(g.position).project(camera); if (v.z > 1) return; const d = Math.hypot((v.x + 1) / 2 * r.width + r.left - e.clientX, (1 - v.y) / 2 * r.height + r.top - e.clientY); if (d < (isTouch ? 30 : 18)) hit.push([d, id]); });
     if (hit.length) {            // keď sa prekrývajú: vybraná položka, potom značka (na lampu sa dostaneš cez Typ = len lampy)
       hit.sort((p, q) => p[0] - q[0]); const tie = hit.filter(q => q[0] - hit[0][0] < 3).map(q => q[1]);
       return tie.includes(sel) ? sel : tie.find(isSign) || tie[0];
@@ -383,12 +401,13 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     if (h) { let o = h.object; while (o && !o.userData.id) o = o.parent; if (o) return o.userData.id; }
     return null;
   }
-  let down = null, drag = null;
+  let down = null, drag = null, tap = null, isTouch = false;
+  const release = () => { window.__grab = false; controls.enabled = true; canvas.style.cursor = ''; drag = null; };
   function toScreen(vec) { const r = canvas.getBoundingClientRect(); v.copy(vec).project(camera); return v.z > 1 ? null : [(v.x + 1) / 2 * r.width + r.left, (1 - v.y) / 2 * r.height + r.top]; }
   function onKnob(e) {
     if (!sel || !arrow.visible) return false;
     const w = knob.getWorldPosition(new THREE.Vector3()), q = toScreen(w);
-    return !!q && Math.hypot(q[0] - e.clientX, q[1] - e.clientY) < 24;
+    return !!q && Math.hypot(q[0] - e.clientX, q[1] - e.clientY) < (isTouch ? 34 : 24);
   }
   function planeAt(e, y) {         // priesečník lúča myši s vodorovnou rovinou vo výške y
     const r = canvas.getBoundingClientRect();
@@ -397,21 +416,24 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     const t = (y - o.y) / d.y; return t > 0 ? o.clone().addScaledVector(d, t) : null;
   }
   canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return; down = { x: e.clientX, y: e.clientY };
+    if (e.button !== 0) return; isTouch = e.pointerType === 'touch';
+    if (!e.isPrimary) { if (drag) release(); down = tap = null; return; }     // druhý prst = gesto mapy
+    down = { x: e.clientX, y: e.clientY }; tap = null;
     if (mode) return;
     if (onKnob(e)) drag = { type: 'rot', id: sel, moved: false };
     else {
       const id = hitId(e); if (!id) return;
+      if (isTouch && id !== sel) { tap = id; return; }
       const p = eff(id), g = A.pick(e);
       // v bočnom pohľade ťahanie za tabuľu (nad pätou) otáča, ťahanie za pätu posúva
       const base = toScreen(shown.get(id).position), high = view === 'drv' && base && e.clientY < base[1] - 22;
       drag = { type: high ? 'spin' : 'move', id, moved: false, dx: g ? p.x - g.x : 0, dy: g ? p.y + g.z : 0, a: p.a };
     }
-    controls.enabled = false; canvas.style.cursor = 'grabbing';
+    window.__grab = true; controls.enabled = false; canvas.style.cursor = 'grabbing';
   }, true);
   addEventListener('pointermove', e => {
     if (!drag) { if (e.target === canvas) canvas.style.cursor = mode ? 'crosshair' : onKnob(e) ? 'grab' : hitId(e) ? 'move' : ''; return; }
-    if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
+    if (!e.isPrimary || !drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (isTouch ? 10 : 4)) return;
     if (!drag.moved) { drag.moved = true; sel = drag.id; }
     const p = eff(sel);
     if (drag.type === 'rot') {
@@ -424,8 +446,10 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
   });
   addEventListener('pointerup', e => {
     const d = down; down = null;
-    if (drag) { controls.enabled = true; canvas.style.cursor = ''; if (!drag.moved && drag.id !== sel) select(drag.id, false); drag = null; return; }
-    if (!d || !mode || e.target !== canvas || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+    if (drag) { if (!drag.moved && drag.id !== sel) select(drag.id, false); release(); return; }
+    const still = d && e.target === canvas && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= (isTouch ? 12 : 6);
+    if (tap) { const id = tap; tap = null; if (still) select(id, false); return; }
+    if (!still || !mode) return;
     const p = A.pick(e); if (!p) return;
     if (mode === 'main') { mainClick(e); return; }
     if (mode === 'pin') { if (pinAt(e)) mode = ''; } else if (mode === 'add') { addAt(p); mode = ''; } else { edit({ x: r2(p.x), y: r2(-p.z) }); mode = ''; }
@@ -438,6 +462,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     e.preventDefault(); e.stopImmediatePropagation(); rotate((e.deltaY || e.deltaX) > 0 ? -5 : 5);
   }, { capture: true, passive: false });
 
+  addEventListener('pointercancel', () => { if (drag) release(); down = tap = null; });
   function refresh() {
     const cx = controls.target.x, cy = -controls.target.z;
     window.__orto = true; window.__ortoTop = view === 'top'; A.ortUpdate();
