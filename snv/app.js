@@ -674,6 +674,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function busClock() { return new Date(BUS.t0 + (performance.now() - BUS.p0) * BUS.speed); }
   // model SOR NB 12 (12 m, nízkopodlažný, 3 dvere) vo farbách eurobus CITY.
   // Karoséria = bočný profil s vyrezanými podbehmi, vytiahnutý do šírky so zaoblenými hranami; boky, čelo a zadok = textúry kreslené na plátne.
+  const BUS_GAP = 2.0;   // odstup čela od zadku spoja pred ním pri kolóne (m)
   const BUSL = 12.0, BUSW = 2.55, BUSH = 3.2, BUSZ = 0.32, FAX = 2.7, RAX = 8.65, BEV = 0.07;   // dĺžka, šírka, výška, svetlá výška, nápravy od čela
   const BUSTEX = {};
   function cvs(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
@@ -887,6 +888,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const dt = Math.max(0, Math.min(1, m - (BUS.lm === undefined ? m : BUS.lm))); BUS.lm = m;
       const dl = BUS.dl || (BUS.dl = new Map()), hasSem = SM.list && SM.list.length && SM.plan;
       const cx = camera.position.x, cz = camera.position.z, lim = 1800 * detail;
+      const act = [];                                         // 1. poloha každého spoja (zadok v metroch po trase)
       for (let k = 0; k < d.trips.length; k++) {
         const tr = d.trips[k];
         if (tr.d && !tr.d.includes(code)) continue;
@@ -902,6 +904,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
           D = held ? D + dt : Math.max(0, D - dt * 0.15);
           if (D > 0) dl.set(k, D); else dl.delete(k);
         }
+        act.push({ k, tr, r, s });
+      }
+      // 2. radenie: spoj za iným na tej istej trase sa nesmie dostať do jeho zadku (ani pred semafor, ani na zastávke)
+      const byRoute = new Map();
+      for (const a of act) { const l = byRoute.get(a.tr.r); if (l) l.push(a); else byRoute.set(a.tr.r, [a]); }
+      for (const list of byRoute.values()) {
+        list.sort((p, q) => q.s - p.s);
+        for (let i = 1; i < list.length; i++) list[i].s = Math.min(list[i].s, list[i - 1].s - BUSL - BUS_GAP);
+      }
+      // 3. vykreslenie
+      for (const { k, tr, r, s: sFinal } of act) {
+        const s = sFinal;
         tr._ls = s;
         const a = routeAt(r, s - 5), b = routeAt(r, s + 5), p = routeAt(r, s);
         let dx = b[0] - a[0], dz = b[1] - a[1]; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
