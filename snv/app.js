@@ -907,11 +907,21 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         act.push({ k, tr, r, s });
       }
       // 2. radenie: spoj za iným na tej istej trase sa nesmie dostať do jeho zadku (ani pred semafor, ani na zastávke)
-      const byRoute = new Map();
-      for (const a of act) { const l = byRoute.get(a.tr.r); if (l) l.push(a); else byRoute.set(a.tr.r, [a]); }
-      for (const list of byRoute.values()) {
-        list.sort((p, q) => q.s - p.s);
-        for (let i = 1; i < list.length; i++) list[i].s = Math.min(list[i].s, list[i - 1].s - BUSL - BUS_GAP);
+      // podľa polohy, nie podľa trasy: spoje rôznych liniek idúce tou istou cestou sa tiež nesmú zraziť
+      const at = a => { const p = routeAt(a.r, a.s), q = routeAt(a.r, a.s + 5), o = routeAt(a.r, a.s - 5); let dx = q[0] - o[0], dz = q[1] - o[1]; const L = Math.hypot(dx, dz) || 1; return { x: p[0], z: p[1], dx: dx / L, dz: dz / L }; };
+      for (let it = 0; it < 3; it++) {
+        for (const i of act) {
+          const Pi = at(i);
+          for (const j of act) {
+            if (j === i) continue;
+            const Pj = at(j);
+            if (Pi.dx * Pj.dx + Pi.dz * Pj.dz < 0.8) continue;                  // opačný smer alebo kríženie
+            const ex = Pj.x - Pi.x, ez = Pj.z - Pi.z, ahead = ex * Pi.dx + ez * Pi.dz, lat = Math.abs(-ex * Pi.dz + ez * Pi.dx);
+            if (ahead <= 0 || lat > 3) continue;                                  // za ním alebo vedľa v inom pruhu
+            const gap = ahead - BUSL;                                             // odstup čela spoja i od zadku spoja j
+            if (gap < BUS_GAP) { i.s -= BUS_GAP - gap; Object.assign(Pi, at(i)); }
+          }
+        }
       }
       // 3. vykreslenie
       for (const { k, tr, r, s: sFinal } of act) {
