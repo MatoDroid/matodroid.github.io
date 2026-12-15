@@ -30,7 +30,11 @@
     GLOW_BUILD = true;
     fetch('lampy_body.json?v=' + GLB_VER).then(r => r.json()).then(a => {
       const L = a.filter(b => !b.off), pos = new Float32Array(L.length * 3);
-      L.forEach((b, i) => { const h = heightAt(b.x, -b.y); pos[i * 3] = b.x; pos[i * 3 + 1] = (h === h ? h : 0) + 0.4; pos[i * 3 + 2] = -b.y; });
+      L.forEach((b, i) => {   // svetlo dopadá na zem pod svietidlom na konci výložníka (nie pod stĺpom)
+        const e = (b.e || 0) * Math.PI / 180, r = b.l >= 0.3 ? b.l * Math.cos(e) : 0;
+        const fx = b.x + Math.cos(b.a) * r, fy = b.y + Math.sin(b.a) * r;
+        const h = heightAt(fx, -fy); pos[i * 3] = fx; pos[i * 3 + 1] = (h === h ? h : 0) + 0.4; pos[i * 3 + 2] = -fy;
+      });
       const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
       const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,205,130,1)'); gr.addColorStop(0.4, 'rgba(255,170,80,0.4)'); gr.addColorStop(1, 'rgba(255,150,60,0)');
       x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
@@ -39,7 +43,18 @@
       const pts = new THREE.Points(g, GLOWM); pts.frustumCulled = false; scene.add(pts);
     }).catch(() => { });
   }
+  let POLES_BUILD = false;   // stĺpy elektrického vedenia bez svietidla (stlpy.json, stav X v pasporte)
+  function buildPoles() {
+    POLES_BUILD = true;
+    fetch('stlpy.json?v=' + GLB_VER).then(r => r.json()).then(a => {
+      const geo = new THREE.CylinderGeometry(0.12, 0.12, 8, 6); geo.translate(0, 4, 0);
+      const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x3a3a3a }), a.length), m4 = new THREE.Matrix4();
+      a.forEach((p, i) => { const h = heightAt(p.x, -p.y); m4.makeTranslation(p.x, h === h ? h : 0, -p.y); im.setMatrixAt(i, m4); });
+      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; scene.add(im);
+    }).catch(() => { });
+  }
   function updateNight(dt) {
+    if (!POLES_BUILD && typeof IDX !== 'undefined' && IDX) buildPoles();
     const now = Date.now();
     if (now - nightChk > 20000 || !nightChk) { nightChk = now; nightTgt = nightPref === 'on' ? 1 : nightPref === 'off' ? 0 : Math.min(1, Math.max(0, (2 - sunElev(now)) / 8)); }
     NIGHT = Math.abs(nightTgt - NIGHT) < 0.01 ? nightTgt : NIGHT + (nightTgt - NIGHT) * Math.min(1, dt * 1.5);
@@ -62,7 +77,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261214c';
+  const GLB_VER = '20261215a';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const loaderPNG = (url) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(url)); i.src = url; });
   const texCache = new Map();
