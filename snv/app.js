@@ -25,7 +25,7 @@
     return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha)) / r;
   }
   const EMI = new Set();          // materiály, ktoré v noci svietia (okná, lampy)
-  let GLOWM = null, GLOW_BUILD = false, emiE = -1;
+  let GLOWM = null, GLOWF = null, GLOW_BUILD = false, emiE = -1;
   function buildGlow() {          // teplé svetlo pod každou pouličnou lampou (jeden Points objekt)
     GLOW_BUILD = true;
     fetch('lampy_body.json?v=' + GLB_VER).then(r => r.json()).then(a => {
@@ -38,9 +38,21 @@
       const cv = document.createElement('canvas'); cv.width = cv.height = 128; const x = cv.getContext('2d');
       const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,205,130,1)'); gr.addColorStop(0.4, 'rgba(255,170,80,0.4)'); gr.addColorStop(1, 'rgba(255,150,60,0)');
       x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      GLOWM = new THREE.PointsMaterial({ size: 12, map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
-      const pts = new THREE.Points(g, GLOWM); pts.frustumCulled = false; scene.add(pts);
+      const R = 9, dg = new THREE.PlaneGeometry(2 * R, 2 * R); dg.rotateX(-Math.PI / 2);   // svetlo na zemi: ploché kruhy (nezmenia tvar pri otáčaní pohľadu)
+      GLOWM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+      const disc = new THREE.InstancedMesh(dg, GLOWM, L.length), m4 = new THREE.Matrix4();
+      for (let i = 0; i < L.length; i++) { m4.makeTranslation(pos[i * 3], pos[i * 3 + 1] - 0.1, pos[i * 3 + 2]); disc.setMatrixAt(i, m4); }
+      disc.instanceMatrix.needsUpdate = true; disc.frustumCulled = false; scene.add(disc);
+      const fp = new Float32Array(L.length * 3);   // samotné svietidlo na konci výložníka
+      L.forEach((b, i) => {
+        const e = (b.e || 0) * Math.PI / 180, arm = b.l >= 0.3 ? b.l : 0, r = arm * Math.cos(e);
+        const fx = b.x + Math.cos(b.a) * r, fy = b.y + Math.sin(b.a) * r;
+        const hg = heightAt(b.x, -b.y), H = Math.min(Math.max(b.h || 6, 3), 16);
+        fp[i * 3] = fx; fp[i * 3 + 1] = (hg === hg ? hg : 0) + H + (arm ? arm * Math.sin(e) : 0.1) - 0.1; fp[i * 3 + 2] = -fy;
+      });
+      const gf = new THREE.BufferGeometry(); gf.setAttribute('position', new THREE.BufferAttribute(fp, 3));
+      GLOWF = new THREE.PointsMaterial({ size: 9, map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
+      const pf = new THREE.Points(gf, GLOWF); pf.frustumCulled = false; scene.add(pf);
     }).catch(() => { });
   }
   let POLES_BUILD = false;   // stĺpy elektrického vedenia bez svietidla (stlpy.json, stav X v pasporte)
@@ -64,6 +76,7 @@
     if (Math.abs(NIGHT - emiE) > 0.002) { emiE = NIGHT; EMI.forEach(m => m.emissive.setRGB(1, 0.78, 0.5).multiplyScalar(0.85 * NIGHT)); }
     if (NIGHT > 0.02 && !GLOW_BUILD && typeof IDX !== 'undefined' && IDX) buildGlow();
     if (GLOWM) { GLOWM.opacity = 0.9 * NIGHT; GLOWM.visible = NIGHT > 0.02; }
+    if (GLOWF) { GLOWF.opacity = Math.min(1, 1.2 * NIGHT); GLOWF.visible = NIGHT > 0.02; }
   }
   const controls = new THREE.OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.maxPolarAngle = Math.PI * 0.495; controls.maxDistance = 16000; controls.minDistance = 3;

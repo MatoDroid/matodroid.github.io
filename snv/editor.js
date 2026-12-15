@@ -17,6 +17,7 @@
     const pub = await getJ(kind + '_opravy.json', {});
     let local = {}; try { local = JSON.parse(localStorage.getItem(kind + '_opravy') || '{}'); } catch (e) { }
     base.forEach(o => { ITEMS.set(o.id, o); KOF.set(o.id, kind); });
+    if (kind === 'lampy') (await getJ('stlpy.json', [])).forEach(o => { ITEMS.set(o.id, { id: o.id, x: o.x, y: o.y, c: o.cislo, ul: o.ul, pole: 1 }); KOF.set(o.id, kind); });   // stĺpy el. vedenia (bez svietidla)
     if (kind === 'lampy') for (const id in local) { const q = pub[id], l = local[id]; if (q && q.s && !l.s && !l.del && l.x === q.x && l.y === q.y) delete local[id]; }
     // novšie zverejnená oprava prekryje staršiu kópiu v prehliadači (pôvodné ostanú v *_opravy_zaloha)
     if (Object.keys(pub).length) try {
