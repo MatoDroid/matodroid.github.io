@@ -317,7 +317,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     });
   }
   // v objekty.glb sú budovy (Budovy_*, Okna_Dvere_*) a zvyšok = cesty, mosty, voda, koľaje, značenie
-  const showParts = s => s.children.forEach(c => { c.visible = /^(Budovy|Okna_Dvere)/.test(c.name) ? showBld : showRoad; });
+  const showParts = s => s.children.forEach(c => { c.visible = /^(Budovy|Okna_Dvere)/.test(c.name) ? showBld : showRoad && !ORT_HIDE_ROADS; });
+  let ORT_HIDE_ROADS = false;   // v editore v režime ÚGKK sú cesty skryté, nech je vidno štátne ortofoto
   function fixColors(root) {   // Blender exportuje farby do COLOR_1 (COLOR_0 je biele) -> pouzi COLOR_1
     root.traverse(o => { if (o.isMesh && o.geometry.attributes.color_1) { o.geometry.setAttribute('color', o.geometry.attributes.color_1); o.geometry.deleteAttribute('color_1'); } });
   }
@@ -1362,7 +1363,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function ortUpdate(force) {
     const on = SM.mode === 'add' || SM.mode === 'move' || $('sem').style.display === 'block' || !!window.__orto;   // ostré ortofoto pri otvorenom paneli Semafory
     const mesto = window.__ortoMesto !== false;   // false = namiesto mestského 10 cm ostáva štátna ortofotomozaika (ÚGKK) pod editorom
-    if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
+    if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; }
+    const hideRoads = on && !mesto;   // režim ÚGKK v editore: cesty z 3D modelu skryť (prekrývajú štátne ortofoto)
+    if (hideRoads !== ORT_HIDE_ROADS) { ORT_HIDE_ROADS = hideRoads; tiles.forEach(t => { if (t.obj) showParts(t.obj); }); }
+    if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
     const cx = controls.target.x, cy = -controls.target.z;
     const hc = heightAt(cx, -cy);
     if (!force && ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50 && !(Math.abs(hc - ORT.h) > 0.5)) return;   // prestavať aj po donačítaní presnejšieho terénu
