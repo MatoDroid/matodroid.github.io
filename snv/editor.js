@@ -17,7 +17,7 @@
     const pub = await getJ(kind + '_opravy.json', {});
     let local = {}; try { local = JSON.parse(localStorage.getItem(kind + '_opravy') || '{}'); } catch (e) { }
     base.forEach(o => { ITEMS.set(o.id, o); KOF.set(o.id, kind); });
-    if (kind === 'lampy') (await getJ('stlpy.json', [])).forEach(o => { ITEMS.set(o.id, { id: o.id, x: o.x, y: o.y, c: o.cislo, ul: o.ul, pole: 1 }); KOF.set(o.id, kind); });   // stĺpy el. vedenia (bez svietidla)
+    if (kind === 'lampy') (await getJ('stlpy.json', [])).forEach(o => { ITEMS.set(o.id, { id: o.id, x: o.x, y: o.y, a: 0, c: o.cislo, ul: o.ul, pole: 1 }); KOF.set(o.id, kind); });   // stĺpy el. vedenia (bez svietidla)
     if (kind === 'lampy') for (const id in local) { const q = pub[id], l = local[id]; if (q && q.s && !l.s && !l.del && l.x === q.x && l.y === q.y) delete local[id]; }
     // novšie zverejnená oprava prekryje staršiu kópiu v prehliadači (pôvodné ostanú v *_opravy_zaloha)
     if (Object.keys(pub).length) try {
@@ -54,7 +54,7 @@
   const RING = new THREE.RingGeometry(0.45, 0.9, 28); RING.rotateX(-Math.PI / 2);
   const EDGE = new THREE.RingGeometry(0.33, 1.04, 28); EDGE.rotateX(-Math.PI / 2);   // tmavý lem, nech kruh vidno aj na svetlom ortofote
   const MAT = {}; const mat = c => MAT[c] || (MAT[c] = new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 1 }));
-  const colorOf = id => reviewed(id) ? (OPR[id].del ? 0x777777 : 0x00e640) : (SADA ? SADA.includes(id) : KON[id]) ? 0xff1414 : 0x0057ff;
+  const colorOf = id => reviewed(id) ? (OPR[id].del ? 0x777777 : 0x00e640) : ITEMS.get(id) && ITEMS.get(id).pole ? 0xff8a00 : (SADA ? SADA.includes(id) : KON[id]) ? 0xff1414 : 0x0057ff;   // stĺpy nekontrolované = oranžová; po kontrole zelená, zmazané sivá
   const POLEG = new THREE.CylinderGeometry(0.07, 0.11, 1, 8); POLEG.translate(0, 0.5, 0);
   const BOX = new THREE.BoxGeometry(1, 1, 1);
   const POLEM = new THREE.MeshLambertMaterial({ color: 0x55585c }), HEADM = new THREE.MeshLambertMaterial({ color: 0xd8d8c8, emissive: 0x555540 });
@@ -63,7 +63,7 @@
     const pole = new THREE.Mesh(POLEG, POLEM); pole.scale.y = H; g.add(pole);
     if (arm) { const b = new THREE.Mesh(BOX, POLEM); b.scale.set(0.07, 0.07, arm); b.position.set(0, H, arm / 2); g.add(b); }
     const hd = new THREE.Mesh(BOX, HEADM); hd.scale.set(0.24, 0.12, 0.7); hd.position.set(0, H + 0.08, arm + (arm ? 0.2 : 0.1)); g.add(hd);
-    g.rotation.y = Math.atan2(Math.cos(p.a), -Math.sin(p.a));
+    const pa = +p.a || 0; g.rotation.y = Math.atan2(Math.cos(pa), -Math.sin(pa));   // stĺpy nemajú smer (a) -> 0, inak by bola NaN a nedali sa vybrať
     return g;
   }
   function make(id) {
