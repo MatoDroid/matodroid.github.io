@@ -1359,13 +1359,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const OCX = [149552015.81073013, 10158.032751357652, -566.3555903490648, 0.09984215852341549, 1.80433720943563, -0.09984237816161112, -0.00010853923413378652, 2.841749983417685e-05, 0.00032562735896135564, -9.475243132328615e-06];
   const OCY = [92283932.61304036, -568.0041102606862, -10187.60022996092, 0.9048113924572903, -0.1996731928639548, -0.8994800625594834, 9.45047395362053e-06, 0.00032563934556151253, -2.8306403486055842e-05, -0.0001083135138628677];
   function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
-  function ortUpdate() {
+  function ortUpdate(force) {
     const on = SM.mode === 'add' || SM.mode === 'move' || $('sem').style.display === 'block' || !!window.__orto;   // ostré ortofoto pri otvorenom paneli Semafory
     const mesto = window.__ortoMesto !== false;   // false = namiesto mestského 10 cm ostáva štátna ortofotomozaika (ÚGKK) pod editorom
-    if (ORT.mesh) { ORT.mesh.visible = on && mesto; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on || !mesto) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
+    if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
     const cx = controls.target.x, cy = -controls.target.z;
     const hc = heightAt(cx, -cy);
-    if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50 && !(Math.abs(hc - ORT.h) > 0.5)) return;   // prestavať aj po donačítaní presnejšieho terénu
+    if (!force && ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50 && !(Math.abs(hc - ORT.h) > 0.5)) return;   // prestavať aj po donačítaní presnejšieho terénu
     ORT.c = [cx, cy]; ORT.h = hc; const gen = ++ORT.gen, R = 110, S = 2, n = R * 2 / S + 1;
     const cs = [[-R, -R], [R, -R], [-R, R], [R, R]].map(([a, b]) => merc(cx + a, cy + b));
     const tx0 = Math.floor(Math.min(...cs.map(c => c[0])) / 256), tx1 = Math.floor(Math.max(...cs.map(c => c[0])) / 256);
@@ -1383,10 +1383,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (ORT.mesh) { scene.remove(ORT.mesh); ORT.mesh.geometry.dispose(); ORT.mesh.material.map.dispose(); ORT.mesh.material.dispose(); }
     ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, depthTest: !window.__ortoTop }));
     ORT.mesh.renderOrder = 5; scene.add(ORT.mesh);
-    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    if (mesto) for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = () => { if (gen !== ORT.gen) return; x.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); tex.needsUpdate = true; };
       im.src = OURL + OZ + '/' + ty + '/' + tx;
+    }
+    else {   // štátna ortofotomozaika ÚGKK (ZBGIS WMS) pre rovnaký výrez - svetlá aj v nočnom režime (materiál bez tieňovania)
+      const bb = `BBOX=${tx0 * 256 * RES20 - MERC0},${MERC0 - (ty1 + 1) * 256 * RES20},${(tx1 + 1) * 256 * RES20 - MERC0},${MERC0 - ty0 * 256 * RES20}&WIDTH=${W}&HEIGHT=${H}`;
+      getImg(`${ZWMS}&${bb}`, true).then(img => { if (img && gen === ORT.gen) { x.drawImage(img, 0, 0, W, H); tex.needsUpdate = true; } });
     }
   }
   // ---- riadenie: fázy podľa geometrie (osi príjazdov), štandardné medzičasy; čas = hodiny prehliadača (aj zrýchlené)

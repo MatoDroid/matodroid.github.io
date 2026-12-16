@@ -388,7 +388,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     $('edFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(); } else if (e.key === 'Escape') e.target.blur(); }; }
   $('edInfo').addEventListener('click', e => { const id = e.target.dataset.arm; if (id) select(id, false); });
   if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
-  acts.bOrt = () => { window.__ortoMesto = window.__ortoMesto === false; $('bOrt').textContent = window.__ortoMesto ? 'Ortofoto: mesto 10 cm' : 'Ortofoto: ÚGKK (štátna mozaika)'; A.ortUpdate(); };   // prepínač mestské 10 cm / štátna mozaika
+  acts.bOrt = () => { window.__ortoMesto = window.__ortoMesto === false; $('bOrt').textContent = window.__ortoMesto ? 'Ortofoto: mesto 10 cm' : 'Ortofoto: ÚGKK (štátna mozaika)'; A.ortUpdate(true); };   // prepínač mestské 10 cm / štátna mozaika
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
   // voľby sa pamätajú v prehliadači; predvolene sa prechádzajú všetky neskontrolované po okolí
