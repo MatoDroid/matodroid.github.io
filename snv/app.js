@@ -62,7 +62,7 @@
       const geo = new THREE.CylinderGeometry(0.12, 0.12, 8, 6); geo.translate(0, 4, 0);
       const im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0x3a3a3a }), a.length), m4 = new THREE.Matrix4();
       a.forEach((p, i) => { const h = heightAt(p.x, -p.y); m4.makeTranslation(p.x, h === h ? h : 0, -p.y); im.setMatrixAt(i, m4); });
-      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; scene.add(im);
+      im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.visible = false; scene.add(im);   // stĺpy skryté v mape (v editore ?lampy ostávajú)
     }).catch(() => { });
   }
   function updateNight(dt) {
