@@ -1361,7 +1361,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function merc(x, y) { const u = (x - 820) / 1000, v = (y + 1700) / 1000, t = [1, u, v, u * u, u * v, v * v, u * u * u, u * u * v, u * v * v, v * v * v]; let a = 0, b = 0; for (let k = 0; k < 10; k++) { a += OCX[k] * t[k]; b += OCY[k] * t[k]; } return [a, b]; }
   function ortUpdate() {
     const on = SM.mode === 'add' || SM.mode === 'move' || $('sem').style.display === 'block' || !!window.__orto;   // ostré ortofoto pri otvorenom paneli Semafory
-    if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
+    const mesto = window.__ortoMesto !== false;   // false = namiesto mestského 10 cm ostáva štátna ortofotomozaika (ÚGKK) pod editorom
+    if (ORT.mesh) { ORT.mesh.visible = on && mesto; ORT.mesh.material.depthTest = !window.__ortoTop; } if (!on || !mesto) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
     const cx = controls.target.x, cy = -controls.target.z;
     const hc = heightAt(cx, -cy);
     if (ORT.c && Math.hypot(cx - ORT.c[0], cy - ORT.c[1]) < 50 && !(Math.abs(hc - ORT.h) > 0.5)) return;   // prestavať aj po donačítaní presnejšieho terénu

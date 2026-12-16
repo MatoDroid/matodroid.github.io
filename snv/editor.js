@@ -327,7 +327,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
 <button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
-${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bSave">Stiahnuť opravy</button></div>
+${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bOrt" style="grid-column:1/-1">Ortofoto: mesto 10 cm</button><button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
 <div class="kbdhelp" style="color:var(--muted);margin-top:6px"><b style="color:#fff">Myš:</b> ťahaj stĺpik = posun · ťahaj <span style="color:#ffd400">žltý gombík</span> = otočenie (Shift po 15°) · koliesko nad stĺpikom = otočenie po 5° · inde mapa ako zvyčajne. V bočnom pohľade ťahanie za tabuľu otáča.<br>Krúžok: červený = podozrivý, modrý = bez upozornenia, zelený = skontrolovaný. Klávesy: medzerník (Enter) = správne a ďalšia, Tab = ďalšia bez potvrdenia, Shift+Tab = späť, G = Street View, Q/E = otočenie, šípky = posun. Žltá šípka = ${BOTH ? 'pri lampe kam mieri rameno, pri značke kam hľadí líce' : HAS_S ? 'kam hľadí líce (odtiaľ prichádza vodič)' : 'kam mieri výložník'}.</div></div>`;
   document.body.appendChild(box);
@@ -388,6 +388,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     $('edFind').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(); } else if (e.key === 'Escape') e.target.blur(); }; }
   $('edInfo').addEventListener('click', e => { const id = e.target.dataset.arm; if (id) select(id, false); });
   if (BOTH) { acts.bAddS = () => { addKind = 'znacky'; setMode('add'); }; }
+  acts.bOrt = () => { window.__ortoMesto = window.__ortoMesto === false; $('bOrt').textContent = window.__ortoMesto ? 'Ortofoto: mesto 10 cm' : 'Ortofoto: ÚGKK (štátna mozaika)'; A.ortUpdate(); };   // prepínač mestské 10 cm / štátna mozaika
   for (const id in acts) $(id).onclick = e => { e.currentTarget.blur(); acts[id](); };
   $('edFold').onclick = () => { const b = $('edBody'); b.style.display = b.style.display === 'none' ? '' : 'none'; };
   // voľby sa pamätajú v prehliadači; predvolene sa prechádzajú všetky neskontrolované po okolí
