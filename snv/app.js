@@ -1588,6 +1588,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
     updateNight(dt); update(now); updateBuses(); updateSigns(now); renderer.render(scene, camera);
+    if (window.__afterRender) window.__afterRender();   // editor: lupa čerpá z práve vykresleného plátna
   }
   (async function init() {
     try {
