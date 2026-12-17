@@ -85,6 +85,8 @@
   const KNOB = 6.4;                 // vzdialenosť otočného gombíka od stĺpika (pri mierke 1)
   const knobM = new THREE.MeshBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true, opacity: 0.95 });
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), knobM); knob.position.z = KNOB; knob.renderOrder = 1000; arrow.add(knob);
+  // gombík na kruhu kolmo na výložník (nie na strane, kde je číslo lampy): klik = výložník sa otočí o 180°
+  const flip = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), knobM); flip.position.x = 1.0; flip.renderOrder = 1000; arrow.add(flip);
   // číslo vybranej lampy priamo na mape; hneď za plátnom, aby ho panely prekryli
   const tag = document.createElement('div'); tag.id = 'edTag';
   tag.style.cssText = 'position:fixed;left:0;top:0;display:none;pointer-events:none;white-space:nowrap;font:bold 17px system-ui,sans-serif;color:#ffd400;background:rgba(0,0,0,.82);border:2px solid #ffd400;border-radius:8px;padding:2px 9px';
@@ -462,6 +464,11 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     const w = knob.getWorldPosition(new THREE.Vector3()), q = toScreen(w);
     return !!q && Math.hypot(q[0] - e.clientX, q[1] - e.clientY) < (isTouch ? 34 : 24);
   }
+  function onFlip(e) {
+    if (!sel || !arrow.visible) return false;
+    const w = flip.getWorldPosition(new THREE.Vector3()), q = toScreen(w);
+    return !!q && Math.hypot(q[0] - e.clientX, q[1] - e.clientY) < (isTouch ? 34 : 24);
+  }
   function planeAt(e, y) {         // priesečník lúča myši s vodorovnou rovinou vo výške y
     const r = canvas.getBoundingClientRect();
     rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), camera);
@@ -473,6 +480,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     if (!e.isPrimary) { if (drag) release(); down = tap = null; return; }     // druhý prst = gesto mapy
     down = { x: e.clientX, y: e.clientY }; tap = null;
     if (mode) return;
+    if (onFlip(e)) { edit({ a: r3(eff(sel).a + Math.PI) }); down = null; return; }   // gombík na druhej strane kruhu = otočenie o 180°
     if (onKnob(e)) drag = { type: 'rot', id: sel, moved: false };
     else {
       const id = hitId(e); if (!id) return;
@@ -485,7 +493,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     window.__grab = true; controls.enabled = false; canvas.style.cursor = 'grabbing';
   }, true);
   addEventListener('pointermove', e => {
-    if (!drag) { if (e.target === canvas) canvas.style.cursor = mode ? 'crosshair' : onKnob(e) ? 'grab' : hitId(e) ? 'move' : ''; return; }
+    if (!drag) { if (e.target === canvas) canvas.style.cursor = mode ? 'crosshair' : onFlip(e) ? 'pointer' : onKnob(e) ? 'grab' : hitId(e) ? 'move' : ''; return; }
     if (!e.isPrimary || !drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (isTouch ? 10 : 4)) return;
     if (!drag.moved) { drag.moved = true; sel = drag.id; }
     const p = eff(sel);
