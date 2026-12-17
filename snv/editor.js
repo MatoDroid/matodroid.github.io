@@ -86,7 +86,7 @@
   const knobM = new THREE.MeshBasicMaterial({ color: 0xffd400, depthTest: false, transparent: true, opacity: 0.95 });
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14), knobM); knob.position.z = KNOB; knob.renderOrder = 1000; arrow.add(knob);
   // gombík na kruhu kolmo na výložník (nie na strane, kde je číslo lampy): klik = výložník sa otočí o 180°
-  const flip = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), knobM); flip.position.x = 1.0; flip.renderOrder = 1000; arrow.add(flip);
+  const flip = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 12), knobM); flip.position.x = 2.4; flip.renderOrder = 1000; arrow.add(flip);
   // číslo vybranej lampy priamo na mape; hneď za plátnom, aby ho panely prekryli
   const tag = document.createElement('div'); tag.id = 'edTag';
   tag.style.cssText = 'position:fixed;left:0;top:0;display:none;pointer-events:none;white-space:nowrap;font:bold 17px system-ui,sans-serif;color:#ffd400;background:rgba(0,0,0,.82);border:2px solid #ffd400;border-radius:8px;padding:2px 9px';
