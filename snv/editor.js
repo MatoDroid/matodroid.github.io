@@ -425,7 +425,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
   // lupa nad prstom pri ťahaní stĺpa/lampy (dotyk): zväčšený výrez 3D pohľadu okolo prsta, krížik = prst, zelená bodka = poloha lampy
   const LS = 150, LZ = 2.5;                     // veľkosť lupy v px a zväčšenie
   const LUP = document.createElement('div');
-  LUP.style.cssText = `position:fixed;left:0;top:0;display:none;pointer-events:none;z-index:50;width:${LS}px;height:${LS}px;border:2px solid #ffd400;border-radius:50%;overflow:hidden;background:#000;box-shadow:0 2px 8px #000`;
+  LUP.style.cssText = `position:fixed;left:0;top:0;display:none;pointer-events:none;z-index:50;width:${LS}px;height:${LS}px;border:2px solid #bbb;border-radius:50%;overflow:hidden;background:#000;box-shadow:0 2px 8px #000`;
   const LC = document.createElement('canvas'); LC.width = LC.height = LS; LC.style.cssText = `display:block;width:${LS}px;height:${LS}px`;
   LUP.append(LC); document.body.appendChild(LUP);
   let loupe = null;                             // {x, y, id} = pozícia prsta v okne a ťahaná položka
@@ -438,12 +438,13 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     const cx = q[0] - r.left, cy = q[1] - r.top;
     const x = LC.getContext('2d');
     // lampa a farebné svetelné kruhy (GLOWM) sa do lupy nekreslia: dočasne ich skryjeme, prekreslíme a vrátime
-    const g = shown.get(loupe.id), gd = window.__glowDisc, gv = g && g.visible, dv = gd && gd.visible;
-    if (g) g.visible = false; if (gd) gd.visible = false;
+    // aj výber (žlté/zelené krúžky a šípka gizma, objekt arrow) sa dočasne skryje
+    const g = shown.get(loupe.id), gd = window.__glowDisc, gv = g && g.visible, dv = gd && gd.visible, av = arrow.visible;
+    if (g) g.visible = false; if (gd) gd.visible = false; arrow.visible = false;
     if (window.__renderNow) window.__renderNow();
     x.fillStyle = '#000'; x.fillRect(0, 0, LS, LS);
     x.drawImage(canvas, (cx - src / 2) * k, (cy - src / 2) * k, src * k, src * k, 0, 0, LS, LS);
-    if (g) g.visible = gv; if (gd) gd.visible = dv;
+    if (g) g.visible = gv; if (gd) gd.visible = dv; arrow.visible = av;
     if (window.__renderNow) window.__renderNow();   // hlavný pohľad späť s lampou
     x.strokeStyle = '#ff2020'; x.lineWidth = 1.5; x.beginPath();
     x.moveTo(LS / 2 - 12, LS / 2); x.lineTo(LS / 2 + 12, LS / 2); x.moveTo(LS / 2, LS / 2 - 12); x.lineTo(LS / 2, LS / 2 + 12); x.stroke();
