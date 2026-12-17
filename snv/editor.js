@@ -437,8 +437,14 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     const s = shown.get(loupe.id), q = (s && toScreen(s.position)) || [loupe.x, loupe.y];   // stred lupy = lampa
     const cx = q[0] - r.left, cy = q[1] - r.top;
     const x = LC.getContext('2d');
+    // lampa a farebné svetelné kruhy (GLOWM) sa do lupy nekreslia: dočasne ich skryjeme, prekreslíme a vrátime
+    const g = shown.get(loupe.id), gd = window.__glowDisc, gv = g && g.visible, dv = gd && gd.visible;
+    if (g) g.visible = false; if (gd) gd.visible = false;
+    if (window.__renderNow) window.__renderNow();
     x.fillStyle = '#000'; x.fillRect(0, 0, LS, LS);
     x.drawImage(canvas, (cx - src / 2) * k, (cy - src / 2) * k, src * k, src * k, 0, 0, LS, LS);
+    if (g) g.visible = gv; if (gd) gd.visible = dv;
+    if (window.__renderNow) window.__renderNow();   // hlavný pohľad späť s lampou
     x.strokeStyle = '#ff2020'; x.lineWidth = 1.5; x.beginPath();
     x.moveTo(LS / 2 - 12, LS / 2); x.lineTo(LS / 2 + 12, LS / 2); x.moveTo(LS / 2, LS / 2 - 12); x.lineTo(LS / 2, LS / 2 + 12); x.stroke();
     let left = loupe.x - LS / 2, top = loupe.y - LS - 70;   // nad prstom, aby ho nezakrýval

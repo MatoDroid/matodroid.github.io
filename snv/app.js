@@ -42,7 +42,7 @@
       GLOWM = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
       const disc = new THREE.InstancedMesh(dg, GLOWM, L.length), m4 = new THREE.Matrix4();
       for (let i = 0; i < L.length; i++) { m4.makeTranslation(pos[i * 3], pos[i * 3 + 1] - 0.1, pos[i * 3 + 2]); disc.setMatrixAt(i, m4); }
-      disc.instanceMatrix.needsUpdate = true; disc.frustumCulled = false; scene.add(disc);
+      disc.instanceMatrix.needsUpdate = true; disc.frustumCulled = false; scene.add(disc); window.__glowDisc = disc;
       const fp = new Float32Array(L.length * 3);   // samotné svietidlo na konci výložníka
       L.forEach((b, i) => {
         const e = (b.e || 0) * Math.PI / 180, arm = b.l >= 0.3 ? b.l : 0, r = arm * Math.cos(e);
@@ -1588,6 +1588,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
     updateNight(dt); update(now); updateBuses(); updateSigns(now); renderer.render(scene, camera);
+    window.__renderNow = () => renderer.render(scene, camera);
     if (window.__afterRender) window.__afterRender();   // editor: lupa čerpá z práve vykresleného plátna
   }
   (async function init() {
