@@ -427,27 +427,20 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
   const LUP = document.createElement('div');
   LUP.style.cssText = `position:fixed;left:0;top:0;display:none;pointer-events:none;z-index:50;width:${LS}px;height:${LS}px;border:2px solid #ffd400;border-radius:50%;overflow:hidden;background:#000;box-shadow:0 2px 8px #000`;
   const LC = document.createElement('canvas'); LC.width = LC.height = LS; LC.style.cssText = `display:block;width:${LS}px;height:${LS}px`;
-  const LT = document.createElement('div'); LT.style.cssText = 'position:absolute;left:0;right:0;bottom:0;text-align:center;font:bold 11px system-ui,sans-serif;color:#ffd400;background:rgba(0,0,0,.7);padding:1px 0';
-  LUP.append(LC, LT); document.body.appendChild(LUP);
+  LUP.append(LC); document.body.appendChild(LUP);
   let loupe = null;                             // {x, y, id} = pozícia prsta v okne a ťahaná položka
   function showLoupe(e) { loupe = { x: e.clientX, y: e.clientY, id: sel }; LUP.style.display = 'block'; }
   function hideLoupe() { loupe = null; LUP.style.display = 'none'; }
   function drawLoupe() {
     if (!loupe) return;
     const r = canvas.getBoundingClientRect(), k = canvas.width / r.width, src = LS / LZ;
-    const cx = loupe.x - r.left, cy = loupe.y - r.top;
+    const s = shown.get(loupe.id), q = (s && toScreen(s.position)) || [loupe.x, loupe.y];   // stred lupy = lampa
+    const cx = q[0] - r.left, cy = q[1] - r.top;
     const x = LC.getContext('2d');
     x.fillStyle = '#000'; x.fillRect(0, 0, LS, LS);
     x.drawImage(canvas, (cx - src / 2) * k, (cy - src / 2) * k, src * k, src * k, 0, 0, LS, LS);
     x.strokeStyle = '#ff2020'; x.lineWidth = 1.5; x.beginPath();
     x.moveTo(LS / 2 - 12, LS / 2); x.lineTo(LS / 2 + 12, LS / 2); x.moveTo(LS / 2, LS / 2 - 12); x.lineTo(LS / 2, LS / 2 + 12); x.stroke();
-    const s = shown.get(loupe.id), q = s && toScreen(s.position);
-    if (q) {
-      const lx = LS / 2 + (q[0] - loupe.x) * LZ, ly = LS / 2 + (q[1] - loupe.y) * LZ;
-      if (lx >= 0 && lx <= LS && ly >= 0 && ly <= LS) { x.fillStyle = '#00e640'; x.beginPath(); x.arc(lx, ly, 4, 0, Math.PI * 2); x.fill(); }
-    }
-    const p = eff(loupe.id);
-    if (p && p.x !== undefined) LT.textContent = `X ${r2(p.x)}  Y ${r2(p.y)}`;
     let left = loupe.x - LS / 2, top = loupe.y - LS - 70;   // nad prstom, aby ho nezakrýval
     left = Math.max(4, Math.min(innerWidth - LS - 4, left)); top = Math.max(4, top);
     LUP.style.left = left + 'px'; LUP.style.top = top + 'px';
