@@ -129,7 +129,8 @@
     const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
     thumb.style.transform = `translate(${Math.round(x + 34)}px,${Math.round(y - thumb.offsetHeight / 2)}px)`;
   }
-  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); placeTag(); placeThumb(); requestAnimationFrame(fit); })();
+  function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); placeTag(); placeThumb(); requestAnimationFrame(fit); }
+  requestAnimationFrame(fit);   // až po deklarácii sel (inak TDZ chyba zastaví celý editor)
 
   // ---------- výber a poradie
   let sel = null, mode = '', view = 'top', history = [];
