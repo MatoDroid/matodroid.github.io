@@ -353,7 +353,7 @@ ${HAS_S ? '<label id="edCodeRow">Kódy <input id="edCode" style="flex:1" placeho
 <button id="bSug">Návrh opravy (A)</button><button id="bBack">← Späť (Shift+Tab)</button>
 <button id="bView">Pohľad (V)</button><button id="bSv">Street View (G)</button>
 <button id="bRotL">⟲ (Q)</button><button id="bRotR">⟳ (E)</button>
-<button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button>
+<button id="bFlip">Otočiť o 180° (R)</button><button id="bMove">Presunúť klikom (M)</button><button id="bDir" style="display:none">Šípka: → vpravo</button>
 <button id="bDel">Neexistuje (Del)</button><button id="bUndo">Vrátiť zmeny (Z)</button>
 ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− Výložník</button>' : ''}${HAS_S ? '<button id="bPin" style="grid-column:1/-1">Pripnúť na lampu (P)</button><button id="bMain" style="grid-column:1/-1">Hlavná cesta na tabuli 510 (H)</button>' : ''}<button id="bAdd">${BOTH ? '+ Lampa' : '+ Pridať (N)'}</button>${BOTH ? '<button id="bAddS">+ Značka</button>' : ''}<button id="bOrt" style="grid-column:1/-1">Ortofoto: mesto 10 cm</button><button id="bSave">Stiahnuť opravy</button></div>
 <div id="edMode" style="color:var(--accent)"></div><div id="edPrev"></div>
@@ -384,6 +384,9 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
       $('bPin').textContent = sel && eff(sel).lp ? 'Odpojiť od lampy (P)' : 'Pripnúť na lampu (P)'; }
     if (HAS_S) {
       $('bMain').style.display = has510(sel) ? '' : 'none';
+      const arrowCodes = sel && isSign(sel) ? (eff(sel).k || []).filter(c => /^3(6400|6500|6600|6700)<?$/.test(c.split('|')[0])) : [];
+      $('bDir').style.display = arrowCodes.length ? '' : 'none';
+      $('bDir').textContent = 'Šípka: ' + (arrowCodes.some(c => c.split('|')[0].endsWith('<')) ? '← vľavo' : '→ vpravo') + ' (zmeniť)';
       const spec = has510(sel) && (eff(sel).k.find(c => c.startsWith('51000')) || ''), pv = $('edPrev'); pv.innerHTML = '';
       if (spec) { const src = A.dzMaterial(spec).front.map.image; if (src && src.width) { const c = document.createElement('canvas'); c.width = c.height = 320; c.style.cssText = 'position:static;display:block;width:160px;height:160px;margin:0 auto;cursor:pointer'; c.getContext('2d').drawImage(src, 0, 0, 320, 320); c.onclick = plateClick; pv.style.marginTop = '6px'; pv.appendChild(c);
         const t = document.createElement('div'); t.style.cssText = 'color:var(--muted);text-align:center'; t.textContent = 'klik do tabule v smere ramena: nič → vedľajšia → hlavná'; pv.appendChild(t); } }
@@ -409,7 +412,7 @@ ${HAS_L ? '<button id="bArmAdd">+ Výložník</button><button id="bArmDel">− V
     edit({ a: r3(s ? h + Math.PI : h) }); window.__gps.say(s ? 'Natočené: mieril si na líce značky. Doladíš ⟲ ⟳.' : 'Natočené: mieril si po výložníku od stĺpa. Doladíš ⟲ ⟳.');
   }
   if (window.__gps) window.__gps.register({ nearest: nearestTo, moveHere, face: faceHere, data: fileData });
-  const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
+  const acts = { bOk: confirmOk, bSkip: advance, bSug: suggest, bBack: back, bView: toggleView, bSv: streetView, bRotL: () => rotate(5), bRotR: () => rotate(-5), bFlip: () => rotate(180), bDir: () => { if (!sel) return; edit({ k: eff(sel).k.map(c => { const [code, ...rest] = c.split('|'); if (!/^3(6400|6500|6600|6700)<?$/.test(code)) return c; return [code.endsWith('<') ? code.slice(0, -1) : code + '<', ...rest].join('|'); }) }); },bMove: () => sel && setMode('move'), bDel: del, bUndo: reset, bAdd: () => { addKind = HAS_L ? 'lampy' : 'znacky'; setMode('add'); },
     bSave: () => { const d = fileData(); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([d.text], { type: 'application/json' })); a.download = d.name; a.click(); } };
   if (HAS_S) { acts.bPin = pin; acts.bMain = mainMode; }
   if (HAS_L) { Object.assign(acts, { bArmAdd: addArm, bArmDel: removeArm, bFind: find });

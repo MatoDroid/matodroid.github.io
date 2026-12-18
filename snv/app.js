@@ -1077,18 +1077,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     do { x.font = `bold ${s}px Arial`; s -= 2; } while (x.measureText(t).width > maxW && s > 10);
     x.fillText(t, cx, cy);
   }
-  function dzTextMaterial(c, txt) {     // tabuľa alebo šípka s nápisom
+  function dzTextMaterial(c, txt, mir) {     // tabuľa alebo šípka s nápisom; mir = šípka smeruje doľava (text ostáva čitateľný)
     const arrow = DZARROW[c], [bg, fg] = arrow || DZTEXT[c];
     const small = /^(355|501|502|508|511)/.test(c);
     const t2 = c === '50800' && txt && !/t$/i.test(txt) ? txt + ' t' : c === '51100' ? 'STOP ' + (txt || '') + (txt && !/m$/i.test(txt) ? ' m' : '') : txt || '';
     const lines = (small ? [t2] : dzLines(t2, 18)).slice(0, 4);
     const w = small ? (c === '35500' ? 0.35 : 0.6) : arrow ? 1.2 : 1.3, h = small ? (c === '35500' ? 0.22 : 0.3) : 0.12 + 0.17 * lines.length;
     const W = 512, H = Math.round(512 * h / w), [cv, x] = cvs(W, H);
-    const shape = (inset) => { x.beginPath(); if (arrow) { x.moveTo(inset, inset); x.lineTo(W * 0.88 - inset * 0.5, inset); x.lineTo(W - inset, H / 2); x.lineTo(W * 0.88 - inset * 0.5, H - inset); x.lineTo(inset, H - inset); x.closePath(); } else x.rect(inset, inset, W - 2 * inset, H - 2 * inset); };
+    const shape = (inset) => { x.beginPath(); if (arrow) { const P = [[inset, inset], [W * 0.88 - inset * 0.5, inset], [W - inset, H / 2], [W * 0.88 - inset * 0.5, H - inset], [inset, H - inset]].map(([a, b]) => [mir ? W - a : a, b]); P.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); } else x.rect(inset, inset, W - 2 * inset, H - 2 * inset); };
     shape(0); x.fillStyle = bg === '#fff' ? '#111' : '#fff'; x.fill();
     shape(8); x.fillStyle = bg; x.fill();
     const lh = (H - 16) / lines.length;
-    lines.forEach((t, i) => dzFitText(x, t, arrow ? W * 0.45 : W / 2, 8 + lh * (i + 0.5), (arrow ? W * 0.78 : W) - 40, Math.min(lh * 0.72, 90), fg));
+    lines.forEach((t, i) => dzFitText(x, t, arrow ? (mir ? W * 0.55 : W * 0.45) : W / 2, 8 + lh * (i + 0.5), (arrow ? W * 0.78 : W) - 40, Math.min(lh * 0.72, 90), fg));
     if (c === '30600' || c === '30661' || c === '30800') { x.strokeStyle = RED; x.lineWidth = Math.max(10, H * 0.08); x.beginPath(); x.moveTo(16, H - 12); x.lineTo(W - 16, 12); x.stroke(); }
     return [cv, w, h];
   }
@@ -1108,7 +1108,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   function dzMaterial(spec) {
     if (DZ.mat[spec]) return DZ.mat[spec];
-    const bar = spec.indexOf('|'), c = bar < 0 ? spec : spec.slice(0, bar), txt = bar < 0 ? '' : spec.slice(bar + 1);
+    const bar = spec.indexOf('|'), c0 = bar < 0 ? spec : spec.slice(0, bar), txt = bar < 0 ? '' : spec.slice(bar + 1);
+    const mir = c0.endsWith('<'), c = mir ? c0.slice(0, -1) : c0;          // "36700<" = šípka doľava (len smerové tabule)
     if (c === '51000' && /^[\d+]*\/[\d+]*$|^\d+\+\d+/.test(txt)) {
       const tex = new THREE.CanvasTexture(dz510(txt)); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
       return DZ.mat[spec] = { w: 0.5, h: 0.5, front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094 }) };
@@ -1119,7 +1120,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       return DZ.mat[c] = { w, h, front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094 }) };
     }
     if (DZTEXT[c] || DZARROW[c]) {
-      const [cv, w, h] = dzTextMaterial(c, txt);
+      const [cv, w, h] = dzTextMaterial(c, txt, mir);
       const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
       return DZ.mat[spec] = { w, h, front: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5 }), back: new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, color: 0x000000, emissive: 0x8d9094 }) };
     }
