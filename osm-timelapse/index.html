@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MartinSNV v OpenStreetMap – Spišská Nová Ves (timelapse)</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  html,body{margin:0;height:100%;background:#0b0d12;color:#e8eaed;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;background:rgba(14,17,24,.86);border:1px solid rgba(255,255,255,.08);border-radius:10px;backdrop-filter:blur(6px);box-shadow:0 4px 18px rgba(0,0,0,.4)}
+  #info{top:12px;left:12px;padding:14px 16px;width:280px}
+  #info h1{font-size:15px;margin:0 0 2px;font-weight:600}
+  #info .sub{font-size:12px;color:#9aa0a6;margin-bottom:10px}
+  #date{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+  #cs{font-size:12px;color:#c3c7cc;min-height:32px;margin:4px 0 10px;line-height:1.35}
+  #cs a{color:#8ab4f8;text-decoration:none}
+  #total{font-size:13px;margin-bottom:6px;color:#9aa0a6}
+  #total b{color:#fff;font-size:18px;font-variant-numeric:tabular-nums}
+  .cat{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 4px;border-radius:5px;cursor:pointer;user-select:none}
+  .cat:hover{background:rgba(255,255,255,.06)}
+  .cat.off{opacity:.35}
+  .sw{width:11px;height:11px;border-radius:3px;flex:none}
+  .cat .n{margin-left:auto;font-variant-numeric:tabular-nums;color:#fff}
+  #ctrl{left:12px;right:12px;bottom:12px;padding:10px 14px;display:flex;align-items:center;gap:12px}
+  #play{width:42px;height:42px;border-radius:50%;border:none;background:#8ab4f8;color:#0b0d12;font-size:18px;cursor:pointer;flex:none}
+  #tl{position:relative;flex:1;height:46px}
+  #hist{position:absolute;inset:0 0 14px 0;width:100%;height:32px}
+  #slider{position:absolute;left:0;right:0;bottom:0;width:100%;margin:0}
+  #years{position:absolute;left:0;right:0;top:-2px;font-size:10px;color:#80868b;pointer-events:none}
+  #years span{position:absolute;transform:translateX(-50%)}
+  select,label{font-size:12px;color:#c3c7cc}
+  select{background:#1c2029;border:1px solid #333a46;border-radius:5px;padding:3px}
+  .opts{display:flex;flex-direction:column;gap:4px;flex:none}
+  @media (max-width:640px){#info{width:auto;right:12px;padding:10px}#date{font-size:22px}.cats{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}.cat{font-size:11px}.opts{display:none}}
+</style>
+</head>
+<body>
+<div id="map" style="background:#0b0d12"></div>
+<div id="info" class="panel">
+  <h1>Čo pridal MartinSNV do OpenStreetMap</h1>
+  <div class="sub">Spišská Nová Ves · nové objekty podľa changesetov</div>
+  <div id="date">–</div>
+  <div id="cs"></div>
+  <div id="total">Pridaných objektov: <b id="tot">0</b></div>
+  <div class="cats" id="cats"></div>
+</div>
+<div id="ctrl" class="panel">
+  <button id="play" title="Prehrať / pozastaviť (medzerník)">▶</button>
+  <div id="tl"><div id="years"></div><canvas id="hist"></canvas><input id="slider" type="range" min="0" max="1000" step="0.1" value="0"></div>
+  <div class="opts">
+    <label>Rýchlosť <select id="speed"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+    <label>Os <select id="mode"><option value="cs">rovnomerne (changesety)</option><option value="time">čas (bez dlhých prestávok)</option></select></label>
+  </div>
+</div>
+<script>
+const CATS={
+  adresy:{label:"Adresy a vchody",color:"#8ab4f8"},
+  budovy:{label:"Budovy",color:"#ff9800"},
+  cesty:{label:"Cesty",color:"#ff5252"},
+  chodniky:{label:"Chodníky a cesty pre peších",color:"#b388ff"},
+  parkoviska:{label:"Parkoviská",color:"#90a4ae"},
+  mhd:{label:"MHD a zastávky",color:"#00e5ff"},
+  doprava:{label:"Priechody, prednosť, závory",color:"#ff4081"},
+  mobiliar:{label:"Koše, lavičky, kontajnery",color:"#69f0ae"},
+  poi:{label:"Obchody, služby, podniky",color:"#ffee58"},
+  ine:{label:"Iné",color:"#bdbdbd"}
+};
+const TOTAL_SECONDS=60;            // dĺžka celej animácie pri 1×
+const GAP_CAP=21;                  // v režime "čas" sa prestávky dlhšie ako 21 dní skrátia
+const GLOW=12;                     // koľko posledných changesetov svieti
+const params=new URLSearchParams(location.search);
+let D, N, csTime, prog=0, playing=false, last=null, hidden=new Set(), mode="cs", curIdx=-1;
+const colorExpr=["match",["get","cat"],...Object.entries(CATS).flatMap(([k,v])=>[k,v.color]),"#fff"];
+
+fetch("data.json").then(r=>r.json()).then(init);
+
+function init(data){
+  D=data; N=D.changesets.length;
+  // časová os s orezanými prestávkami
+  csTime=[0]; for(let i=1;i<N;i++){const g=D.changesets[i][2]-D.changesets[i-1][2]; csTime.push(csTime[i-1]+Math.min(g,GAP_CAP)+0.5);}
+  const fc={type:"FeatureCollection",features:D.features.map((f,i)=>{
+    const [ci,cat,gt,flat,name]=f, c=[]; for(let j=0;j<flat.length;j+=2)c.push([flat[j],flat[j+1]]);
+    let geometry = gt==="P"?{type:"Point",coordinates:c[0]}: gt==="A"?{type:"Polygon",coordinates:[c]}:{type:"LineString",coordinates:c};
+    return {type:"Feature",id:i,properties:{ci,cat,name},geometry};
+  })};
+  // výrez mapy podľa 2.–98. percentilu objektov
+  const xs=[],ys=[]; D.features.forEach(f=>{xs.push(f[3][0]);ys.push(f[3][1]);}); xs.sort((a,b)=>a-b); ys.sort((a,b)=>a-b);
+  const q=(a,p)=>a[Math.floor(p*(a.length-1))];
+  const bounds=[[q(xs,.02),q(ys,.02)],[q(xs,.98),q(ys,.98)]];
+  window.map=new maplibregl.Map({container:"map",attributionControl:false,preserveDrawingBuffer:params.has("video"),
+    style:{version:8,sources:{base:{type:"raster",tiles:["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],tileSize:256,maxzoom:19}},
+      layers:[{id:"base",type:"raster",source:"base",paint:{"raster-brightness-min":0.62,"raster-brightness-max":0.02,"raster-saturation":-1,"raster-contrast":-0.15,"raster-opacity":1}}]},
+    bounds,fitBoundsOptions:{padding:params.has("video")?{top:40,bottom:40,left:340,right:40}:{top:30,bottom:100,left:320,right:30}}});
+  map.addControl(new maplibregl.AttributionControl({compact:true,customAttribution:'Dáta © <a href="https://www.openstreetmap.org/copyright">prispievatelia OpenStreetMap</a> (ODbL)'}),"top-right");
+  map.addControl(new maplibregl.NavigationControl({showCompass:false}),"top-right");
+  map.on("load",()=>{
+    map.addSource("b",{type:"geojson",data:{type:"Feature",geometry:{type:"LineString",coordinates:D.boundary}}});
+    map.addLayer({id:"bnd",type:"line",source:"b",paint:{"line-color":"#ffffff","line-opacity":.35,"line-width":1.2,"line-dasharray":[3,2]}});
+    map.addSource("f",{type:"geojson",data:fc});
+    const z=(a,b)=>["interpolate",["linear"],["zoom"],12,a,17,b];
+    map.addLayer({id:"area",type:"fill",source:"f",filter:["==",["geometry-type"],"Polygon"],paint:{"fill-color":colorExpr,"fill-opacity":.45}});
+    map.addLayer({id:"areaO",type:"line",source:"f",filter:["==",["geometry-type"],"Polygon"],paint:{"line-color":colorExpr,"line-width":z(.4,1.5),"line-opacity":.9}});
+    map.addLayer({id:"line",type:"line",source:"f",filter:["==",["geometry-type"],"LineString"],layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":colorExpr,"line-width":z(1,3.5),"line-opacity":.9}});
+    map.addLayer({id:"pt",type:"circle",source:"f",filter:["==",["geometry-type"],"Point"],paint:{"circle-color":colorExpr,"circle-radius":z(1.3,4.5),"circle-opacity":.9}});
+    // svietiace najnovšie prírastky
+    map.addLayer({id:"glowA",type:"line",source:"f",filter:["==",["geometry-type"],"Polygon"],paint:{"line-color":"#fff","line-width":z(1.5,4),"line-blur":1.5,"line-opacity":.9}});
+    map.addLayer({id:"glowL",type:"line",source:"f",filter:["==",["geometry-type"],"LineString"],layout:{"line-cap":"round"},paint:{"line-color":"#fff","line-width":z(2.5,7),"line-blur":2,"line-opacity":.85}});
+    map.addLayer({id:"glowP",type:"circle",source:"f",filter:["==",["geometry-type"],"Point"],paint:{"circle-color":"#fff","circle-radius":z(4,10),"circle-blur":.8,"circle-opacity":.8}});
+    const pop=new maplibregl.Popup({closeButton:false,closeOnClick:false});
+    ["pt","line","area"].forEach(l=>{
+      map.on("mousemove",l,e=>{const p=e.features[0].properties,c=D.changesets[p.ci];map.getCanvas().style.cursor="pointer";
+        pop.setLngLat(e.lngLat).setHTML(`<div style="color:#111;font-size:12px"><b>${esc(p.name||CATS[p.cat].label)}</b><br>${CATS[p.cat].label}<br>${c[1]} · changeset ${c[0]}</div>`).addTo(map);});
+      map.on("mouseleave",l,()=>{map.getCanvas().style.cursor="";pop.remove();});
+    });
+    buildUI(); setProg(0); if(!params.has("video")) toggle(true);
+    window.ready=true;
+  });
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function buildUI(){
+  const cats=document.getElementById("cats");
+  for(const [k,v] of Object.entries(CATS)){
+    const d=document.createElement("div"); d.className="cat"; d.dataset.k=k;
+    d.innerHTML=`<span class="sw" style="background:${v.color}"></span><span>${v.label}</span><span class="n" id="n_${k}">0</span>`;
+    d.onclick=()=>{hidden.has(k)?hidden.delete(k):hidden.add(k); d.classList.toggle("off"); curIdx=-1; render();};
+    cats.appendChild(d);
+  }
+  // kumulatívne počty pre rýchle počítadlá
+  window.cum={}; for(const k in CATS) cum[k]=new Int32Array(N);
+  D.features.forEach(f=>cum[f[1]][f[0]]++);
+  for(const k in CATS) for(let i=1;i<N;i++) cum[k][i]+=cum[k][i-1];
+  document.getElementById("play").onclick=()=>toggle();
+  document.addEventListener("keydown",e=>{if(e.code==="Space"){e.preventDefault();toggle();}});
+  const sl=document.getElementById("slider");
+  sl.oninput=()=>{toggle(false); setProg(sl.value/1000);};
+  document.getElementById("mode").onchange=e=>{const i=idxAt(prog); mode=e.target.value; setProg(progOfIdx(i)); drawHist();};
+  window.addEventListener("resize",drawHist); drawHist();
+}
+// prog 0..1 -> index changesetu (posledný zobrazený)
+function axis(i){return mode==="cs"? i : csTime[i];}
+function axisMax(){return mode==="cs"? N-1 : csTime[N-1];}
+function idxAt(p){const v=p*axisMax(); let lo=0,hi=N-1; if(v<axis(0))return -1; while(lo<hi){const m=(lo+hi+1)>>1; axis(m)<=v?lo=m:hi=m-1;} return lo;}
+function progOfIdx(i){return i<0?0:axis(i)/axisMax();}
+function dateAt(p){ // plynulý dátum medzi changesetmi
+  const i=Math.max(0,idxAt(p)); return D.changesets[i][1].slice(0,10);
+}
+function setProg(p){prog=Math.max(0,Math.min(1,p)); document.getElementById("slider").value=prog*1000; render();}
+function render(){
+  const i=idxAt(prog);
+  if(i===curIdx) return; curIdx=i;
+  const vis=["!",["in",["get","cat"],["literal",[...hidden]]]];
+  const base=["all",["<=",["get","ci"],i],vis], glow=["all",["<=",["get","ci"],i],[">",["get","ci"],i-GLOW],vis];
+  for(const [l,t] of [["area","Polygon"],["areaO","Polygon"],["line","LineString"],["pt","Point"]]) map.setFilter(l,["all",["==",["geometry-type"],t],base]);
+  for(const [l,t] of [["glowA","Polygon"],["glowL","LineString"],["glowP","Point"]]) map.setFilter(l,["all",["==",["geometry-type"],t],glow]);
+  let tot=0;
+  for(const k in CATS){const n=i<0?0:cum[k][i]; if(!hidden.has(k)) tot+=n; document.getElementById("n_"+k).textContent=n.toLocaleString("sk");}
+  document.getElementById("tot").textContent=tot.toLocaleString("sk");
+  if(i<0){document.getElementById("date").textContent=D.changesets[0][1].slice(0,10).split("-").reverse().join(". ");document.getElementById("cs").textContent="";return;}
+  const c=D.changesets[i];
+  document.getElementById("date").textContent=c[1].slice(0,10).split("-").reverse().join(". ").replace(/^0/,"").replace(/\. 0/,". ");
+  document.getElementById("cs").innerHTML=`<a href="https://www.openstreetmap.org/changeset/${c[0]}" target="_blank">#${c[0]}</a> · +${c[4]} · ${esc(c[3]||"(bez komentára)")}`;
+}
+function toggle(force){
+  playing = force===undefined ? !playing : force;
+  if(playing && prog>=1) setProg(0);
+  document.getElementById("play").textContent=playing?"❚❚":"▶";
+  last=null; if(playing) requestAnimationFrame(tick);
+}
+function tick(ts){
+  if(!playing) return;
+  if(last!==null){const sp=+document.getElementById("speed").value; setProg(prog+(ts-last)/1000/TOTAL_SECONDS*sp);}
+  last=ts;
+  if(prog>=1){toggle(false); return;}
+  requestAnimationFrame(tick);
+}
+function drawHist(){
+  const cv=document.getElementById("hist"), r=cv.getBoundingClientRect(), dpr=devicePixelRatio||1;
+  cv.width=r.width*dpr; cv.height=r.height*dpr; const g=cv.getContext("2d"); g.scale(dpr,dpr);
+  const W=r.width,H=r.height,B=Math.max(40,Math.floor(W/4)),bins=new Float32Array(B);
+  D.changesets.forEach((c,i)=>{bins[Math.min(B-1,Math.floor(axis(i)/axisMax()*B))]+=c[4];});
+  const mx=Math.max(...bins.map(v=>Math.sqrt(v)));
+  g.fillStyle="rgba(138,180,248,.55)";
+  bins.forEach((v,b)=>{const h=Math.sqrt(v)/mx*(H-8); g.fillRect(b*W/B+.5,H-h,W/B-1,h);});
+  // značky rokov (pri prekrytí ostane rok s viac changesetmi)
+  const ye=document.getElementById("years"); ye.innerHTML="";
+  const yrs={}; D.changesets.forEach((c,i)=>{const y=c[1].slice(0,4); if(!yrs[y]) yrs[y]={i,n:0}; yrs[y].n++;});
+  const placed=[];
+  Object.entries(yrs).sort((a,b)=>b[1].n-a[1].n).forEach(([y,o])=>{const x=axis(o.i)/axisMax()*W;
+    if(placed.every(p=>Math.abs(p-x)>34)){placed.push(x); const sp=document.createElement("span"); sp.style.left=x+"px"; sp.textContent=y; ye.appendChild(sp);}});
+}
+window.setProg=setProg;
+// režim pre nahrávanie videa (?video): skryje ovládanie, step() počká na vykreslenie
+if(params.has("video")){document.head.insertAdjacentHTML("beforeend","<style>#play,.opts,.maplibregl-ctrl-top-right .maplibregl-ctrl-group{display:none!important}</style>");
+  window.step=p=>new Promise(r=>{let done=false;const f=()=>{if(!done){done=true;r();}};map.once("idle",f);setProg(p);map.triggerRepaint();setTimeout(f,3000);});}
+</script>
+</body>
+</html>
