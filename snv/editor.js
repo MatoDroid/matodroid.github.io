@@ -103,7 +103,33 @@
     tag.style.transform = `translate(${Math.round(x + dx * r - tag.offsetWidth / 2)}px,${Math.round(y + dy * r - tag.offsetHeight / 2)}px)`;
   }
   // veľkosť šípky podľa vzdialenosti kamery, aby sa dala vždy chytiť
-  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); placeTag(); requestAnimationFrame(fit); })();
+  // miniatúra tabule vedľa značky v pohľade zhora (tabuľa je zvislá, zhora ju nevidno)
+  const thumb = document.createElement('div');
+  thumb.style.cssText = 'position:fixed;left:0;top:0;display:none;pointer-events:none;flex-direction:column;gap:4px;background:rgba(0,0,0,.7);border:2px solid #ffd400;border-radius:6px;padding:3px';
+  canvas.after(thumb);
+  let thumbKey = '';
+  function placeThumb() {
+    const ok = arrow.visible && sel && isSign(sel) && view === 'top' && !mode;
+    if (!ok) { thumb.style.display = 'none'; thumbKey = ''; return; }
+    const codes = eff(sel).k || [], key = sel + '|' + codes.join(';');
+    if (key !== thumbKey) {
+      thumbKey = key; thumb.innerHTML = '';
+      for (const c of codes) {
+        const m = A.dzMaterial(c), src = m && m.front && m.front.map && m.front.map.image;
+        if (!src || !src.width) continue;
+        const cv = document.createElement('canvas'), w = 64, h = Math.max(16, Math.round(64 * m.h / m.w));
+        cv.width = w; cv.height = h; cv.style.cssText = `display:block;width:${w}px;height:${h}px`;
+        cv.getContext('2d').drawImage(src, 0, 0, w, h); thumb.appendChild(cv);
+      }
+      if (!thumb.childNodes.length) { thumb.style.display = 'none'; return; }
+    }
+    const v = arrow.position.clone().project(camera);
+    if (v.z > 1) { thumb.style.display = 'none'; return; }
+    thumb.style.display = 'flex';
+    const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+    thumb.style.transform = `translate(${Math.round(x + 34)}px,${Math.round(y - thumb.offsetHeight / 2)}px)`;
+  }
+  (function fit() { if (arrow.visible) arrow.scale.setScalar(Math.min(4, Math.max(0.35, camera.position.distanceTo(arrow.position) / 34))); placeTag(); placeThumb(); requestAnimationFrame(fit); })();
 
   // ---------- výber a poradie
   let sel = null, mode = '', view = 'top', history = [];
