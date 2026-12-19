@@ -692,7 +692,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   // ------------------------------------------------------------- autobusy MHD podľa cestovného poriadku (mhd.json z PDF eurobus + trasy OSM)
   const BUS = { data: null, on: true, act: new Map(), free: {}, routes: {}, speed: 1, t0: Date.now(), p0: performance.now() };
   const LCOL = { 1: 0xd62828, 2: 0x1f6fd1, 3: 0x2a9d3a, 4: 0xe08a00, 5: 0x7b3fb0, 7: 0x0097a7, 8: 0xc2185b, 9: 0x5d4037, 10: 0x455a64, 11: 0x9e9d24, 12: 0x3949ab, 14: 0xf4511e, 15: 0x00897b };
-  fetch('mhd.json?v=20261220b').then(r => r.ok ? r.json() : null).then(d => {
+  fetch('mhd.json?v=20261220c').then(r => r.ok ? r.json() : null).then(d => {
     if (!d) return; BUS.data = d;
     for (const id in d.routes) {   // trasa: body (x, z) + kumulatívna dĺžka
       const c = d.routes[id], n = c.length / 2, P = new Float32Array(n * 2), S = new Float32Array(n);
@@ -818,9 +818,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const day = ymd(now); if (tr._ed === day) return tr._ev; tr._ed = day;
     if (e[day]) return (tr._ev = e[day]);
     const ks = Object.keys(e).sort(), code = dcode(day), same = ks.filter(k => dcode(k) === code);
-    return (tr._ev = same.length ? e[same.pop()] : '');   // bez záznamu pre tento typ dňa tabuľku nekreslíme
+    if (same.length) return (tr._ev = e[same.pop()]);
+    const c = {}; let best = '', n = 0;   // žiadny záznam pre tento typ dňa: najčastejšie EČV tohto spoja z ostatných dní
+    for (const k of ks) c[e[k]] = (c[e[k]] || 0) + 1;
+    for (const v in c) if (c[v] > n) { n = c[v]; best = v; }
+    return (tr._ev = best);
   }
-  // spoj bez EČV na daný deň: model podľa typu vozidla, ktoré na ňom jazdilo v ostatných dňoch (najčastejší typ; ŠPZ sa nekreslí)
+  // spoj bez vozidla na daný deň (iba ak nemá záznam ani pre ten typ dňa): model aj ŠPZ podľa najčastejšieho vozidla z ostatných dní
   function tripTypeGuess(tr, typy, now) {
     const code = dcode(ymd(now)), key = '_tg' + code; if (tr[key]) return tr[key];
     const ks = Object.keys(tr.e || {}), same = ks.filter(k => dcode(k) === code), use = same.length ? same : ks;   // najprv dni rovnakého typu (P/S/N), inak všetky
