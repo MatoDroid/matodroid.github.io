@@ -1533,6 +1533,24 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (d && performance.now() - (BUS.lastTxt || 0) > 1000) { BUS.lastTxt = performance.now(); const c = busClock(); $('busInfo').textContent = `${String(c.getHours()).padStart(2, '0')}:${String(c.getMinutes()).padStart(2, '0')} · v okolí ${used === 1 ? 'jazdí 1 autobus' : used >= 2 && used <= 4 ? `jazdia ${used} autobusy` : `jazdí ${used} autobusov`}`; }
   }
   $('lBus').addEventListener('change', e => { BUS.on = e.target.checked; });
+  // nastavenie času a dňa MHD (platí aj pre semafory, ktoré idú podľa busClock)
+  const p2 = n => String(n).padStart(2, '0');
+  function busSetTime(ms) {
+    BUS.t0 = ms; BUS.p0 = performance.now();
+    if (BUS.dl) BUS.dl.clear();                          // meškania zo starého času neplatia
+    if (BUS.data) for (const tr of BUS.data.trips) tr._ls = undefined;
+    BUS.lastTxt = 0; busTimeShow();
+  }
+  function busTimeShow() {
+    const c = busClock(); $('busTimeV').textContent = `${p2(c.getHours())}:${p2(c.getMinutes())}`;
+    if (!BUS.drag) $('busTime').value = c.getHours() * 60 + c.getMinutes();
+    if (document.activeElement !== $('busDate')) $('busDate').value = `${c.getFullYear()}-${p2(c.getMonth() + 1)}-${p2(c.getDate())}`;
+  }
+  $('busTime').addEventListener('input', e => { BUS.drag = true; const c = busClock(); c.setHours(0, +e.target.value, 0, 0); busSetTime(c.getTime()); });
+  $('busTime').addEventListener('change', () => { BUS.drag = false; });
+  $('busDate').addEventListener('change', e => { const [y, m, d] = e.target.value.split('-').map(Number); if (!y) return; const c = busClock(); c.setFullYear(y, m - 1, d); busSetTime(c.getTime()); });
+  $('busNow').addEventListener('click', () => { BUS.speed = 1; $('busSpeed').value = '1'; busSetTime(Date.now()); });
+  busTimeShow(); setInterval(busTimeShow, 1000);
   $('busSpeed').addEventListener('change', e => { const c = busClock().getTime(); BUS.t0 = c; BUS.p0 = performance.now(); BUS.speed = +e.target.value; });
   // ---- zvislé dopravné značky (pasport dopravného značenia mesta SNV -> znacky.json z praca/20_znacky.py)
   const DZ = { data: null, on: true, posts: [], last: 0, mat: {} };

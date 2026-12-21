@@ -63,7 +63,9 @@ kbd{margin-left:auto;font:11px monospace;color:var(--muted);border:1px solid var
     <label><input type="checkbox" id="lZPlot" checked>ZBGIS: ploty</label>
     <label><input type="checkbox" id="lZZiv" checked>ZBGIS: živé ploty</label>
     <label><input type="checkbox" id="lZBra" checked>ZBGIS: brány</label>
-    <label style="gap:6px;padding-left:22px">Čas <select id="busSpeed"><option value="1">skutočný</option><option value="10">10× rýchlejšie</option><option value="60">60× rýchlejšie</option></select></label>
+    <label style="gap:6px;padding-left:22px">Čas MHD <input type="range" id="busTime" min="0" max="1435" step="5" style="flex:1;min-width:0"><b id="busTimeV">–</b></label>
+    <div style="display:flex;gap:6px;padding-left:22px;margin:4px 0"><input type="date" id="busDate" title="Deň cestovného poriadku" style="font:inherit;min-width:0;flex:1"><button id="busNow" title="Späť na skutočný čas">Teraz</button></div>
+    <label style="gap:6px;padding-left:22px">Rýchlosť <select id="busSpeed"><option value="1">skutočný</option><option value="10">10× rýchlejšie</option><option value="60">60× rýchlejšie</option></select></label>
     <div class="stat" id="busInfo" style="padding-left:22px">–</div>
     <label style="gap:6px">Nočný režim <select id="nightSel"><option value="auto">podľa slnka</option><option value="off">deň</option><option value="on">noc</option></select></label>
     <h2>Dosah detailu</h2>
