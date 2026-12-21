@@ -54,20 +54,21 @@
 
   // ---------- UI
   const css = document.createElement('style');
-  css.textContent = `#rl{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(18,24,22,.82);backdrop-filter:blur(6px);color:#e6ece8;border:1px solid #2f3d36;border-radius:12px;padding:8px 12px;font:13px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:calc(100vw - 24px)}
-  #rl select,#rl button{background:#24302b;color:#e6ece8;border:1px solid #3a4a42;border-radius:8px;padding:4px 8px;font:inherit}#rl input{width:130px}#rlNow{font-weight:600;white-space:nowrap}#rlH{padding:2px 8px;min-width:28px}#rl.rlC>*:not(#rlNow):not(#rlH){display:none}`;
+  css.textContent = `#rl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font:13px system-ui,sans-serif;color:inherit}
+  #rl select,#rl button{font:inherit;padding:3px 7px}#rl input[type=range]{flex:1 1 100%}#rlNow{font-weight:600;width:100%}`;
   document.head.appendChild(css);
   const ui = document.createElement('div'); ui.id = 'rl';
   ui.innerHTML = `<span id="rlNow">Načítavam počasie…</span>
-  <button id="rlH" title="Skryť / zobraziť panel">▴</button>
   <select id="rlW"><option value="real">skutočné počasie</option><option value="jasno">jasno</option><option value="polojasno">polojasno</option><option value="zamracene">zamračené</option><option value="dazd">dážď</option><option value="lejak">lejak</option><option value="burka">búrka</option><option value="sneh">sneženie</option><option value="hmla">hmla</option></select>
   <input type="range" id="rlT" min="0" max="24" step="0.25"><span id="rlTl">teraz</span><button id="rlTn">Teraz</button><button id="rlS">🔇 Zvuk</button>`;
-  document.body.appendChild(ui);
+  const pb = $('pbody') || document.body;
+  const hPog = document.createElement('h2'); hPog.textContent = 'Počasie';
+  const hDos = [...pb.querySelectorAll('h2')].find(h => h.textContent.startsWith('Dosah detailu'));
+  if (hDos) { pb.insertBefore(hPog, hDos); pb.insertBefore(ui, hDos); } else pb.append(hPog, ui);
   function showNow() {
     const c = ST.liveRaw;
     $('rlNow').textContent = c ? `SNV teraz: ${Math.round(c.temperature_2m)} °C · ${DESC[c.weather_code] || '—'} · vietor ${Math.round(c.wind_speed_10m)} km/h` : 'Počasie nedostupné';
   }
-  $('rlH').onclick = () => { const c = ui.classList.toggle('rlC'); $('rlH').textContent = c ? '▾' : '▴'; $('rlH').title = c ? 'Zobraziť panel' : 'Skryť panel'; };
   $('rlW').onchange = e => { ST.pick = e.target.value; };
   const nowHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
   $('rlT').value = nowHour();
