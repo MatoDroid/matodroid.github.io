@@ -42,6 +42,7 @@ kbd{margin-left:auto;font:11px monospace;color:var(--muted);border:1px solid var
   <div class="phead"><h1>Spišská Nová Ves</h1><button id="btnMin" title="Skryť menu">–</button></div>
   <div id="pbody">
     <div style="display:flex;gap:8px;margin-top:10px"><button class="primary" id="btnWalk">Prejsť pešo</button><button id="btnHome">Celé mesto</button></div>
+    <div style="margin-top:8px"><a href="?realita" id="lnkReal" style="color:var(--accent)">Realistický pohľad s počasím</a></div>
     <h2>Mapa (klik = presun)</h2>
     <div id="ovwrap"><img id="ov" src="prehlad.png"><div id="dot"></div></div>
     <h2>Vrstvy</h2>
@@ -52,6 +53,16 @@ kbd{margin-left:auto;font:11px monospace;color:var(--muted);border:1px solid var
     <label><input type="checkbox" id="lStop" checked>Zastávky MHD a lavičky<kbd>5</kbd></label>
     <label><input type="checkbox" id="lDz" checked>Dopravné značky<kbd>6</kbd></label>
     <label><input type="checkbox" id="lBus" checked>Autobusy MHD podľa cestovného poriadku<kbd>7</kbd></label>
+    <label><input type="checkbox" id="lVed" checked>Elektrické vedenia (OSM)<kbd>8</kbd></label>
+    <label><input type="checkbox" id="lPlot" checked>Ploty, múry a živé ploty (OSM)<kbd>9</kbd></label>
+    <label><input type="checkbox" id="lZStl" checked>ZBGIS: stĺpy elektrického vedenia</label>
+    <label><input type="checkbox" id="lZKom" checked>ZBGIS: komíny</label>
+    <label><input type="checkbox" id="lZVez" checked>ZBGIS: veže</label>
+    <label><input type="checkbox" id="lZTra" checked>ZBGIS: transformátory</label>
+    <label><input type="checkbox" id="lZStr" checked>ZBGIS: stromy</label>
+    <label><input type="checkbox" id="lZPlot" checked>ZBGIS: ploty</label>
+    <label><input type="checkbox" id="lZZiv" checked>ZBGIS: živé ploty</label>
+    <label><input type="checkbox" id="lZBra" checked>ZBGIS: brány</label>
     <label style="gap:6px;padding-left:22px">Čas <select id="busSpeed"><option value="1">skutočný</option><option value="10">10× rýchlejšie</option><option value="60">60× rýchlejšie</option></select></label>
     <div class="stat" id="busInfo" style="padding-left:22px">–</div>
     <label style="gap:6px">Nočný režim <select id="nightSel"><option value="auto">podľa slnka</option><option value="off">deň</option><option value="on">noc</option></select></label>
@@ -110,6 +121,6 @@ kbd{margin-left:auto;font:11px monospace;color:var(--muted);border:1px solid var
 <script src="lib/OrbitControls.js?v=20261127"></script>
 <script src="lib/DRACOLoader.js"></script>
 <script src="lib/GLTFLoader.js"></script>
-<script>document.write('<script src="app.js?v='+Date.now()+'"><\/script>');if(/[?&](znacky|lampy|pruhy|semafor|budov)/i.test(location.search))document.write('<script src="gps.js?v='+Date.now()+'"><\/script>');if(/[?&]pruhy/i.test(location.search))document.write('<script src="pruhy.js?v='+Date.now()+'"><\/script>');if(/[?&](znacky|lampy)/i.test(location.search))document.write('<script src="editor.js?v='+Date.now()+'"><\/script>')</script>
+<script>document.write('<script src="app.js?v='+Date.now()+'"><\/script>');if(/[?&]realita/i.test(location.search))document.write('<script src="realita_stromy.js?v='+Date.now()+'"><\/script>');document.write('<script src="realita.js?v='+Date.now()+'"><\/script>');if(/[?&](znacky|lampy|pruhy|semafor|budov)/i.test(location.search))document.write('<script src="gps.js?v='+Date.now()+'"><\/script>');if(/[?&]pruhy/i.test(location.search))document.write('<script src="pruhy.js?v='+Date.now()+'"><\/script>');if(/[?&](znacky|lampy)/i.test(location.search))document.write('<script src="editor.js?v='+Date.now()+'"><\/script>')</script>
 </body>
 </html>
