@@ -112,7 +112,11 @@ window.__hraInit = function (X) {
     const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding; const p = new THREE.PMREMGenerator(renderer); ENV = p.fromEquirectangular(t).texture; p.dispose(); t.dispose(); return ENV;
   }
   const blobT = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const x = c.getContext('2d'); x.filter = 'blur(7px)'; x.fillStyle = '#000'; x.fillRect(14, 13, 100, 38); return new THREE.CanvasTexture(c); })();
-  const beamT = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 128; const x = c.getContext('2d'); for (const y0 of [44, 84]) { const g = x.createRadialGradient(6, y0, 2, 40, y0, 88); g.addColorStop(0, 'rgba(255,244,214,.85)'); g.addColorStop(1, 'rgba(255,240,200,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(0, y0 - 4); x.lineTo(128, y0 - 44); x.lineTo(128, y0 + 44); x.lineTo(0, y0 + 4); x.fill(); } return new THREE.CanvasTexture(c); })();
+  const beamT = (() => {   // stopa svetlometov: dva mäkké kužele, ktoré sa do diaľky rozširujú a strácajú
+    const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const x = c.getContext('2d'), im = x.createImageData(N, N), D = im.data;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = (i + 0.5) / N; let a = 0; for (const y0 of [57, 71]) { const v = (j + 0.5 - y0 - Math.sign(y0 - 64) * u * 6) / (4 + 27 * u); a += Math.exp(-v * v * 1.5); } a *= Math.min(1, u / 0.1) * Math.pow(1 - u, 1.7) * 0.6; const q = (j * N + i) * 4; D[q] = 255; D[q + 1] = 240; D[q + 2] = 208; D[q + 3] = 255 * Math.min(1, a) * Math.min(1, j / 10, (N - 1 - j) / 10); }
+    x.putImageData(im, 0, 0); return new THREE.CanvasTexture(c);
+  })();
   const COLORS = { Červená: 0xb00808, Modrá: 0x0a3fb0, Oranžová: 0xe05a00, Zelená: 0x0c7a3a, Strieborná: 0xa9b1b8, Čierna: 0x0b0c0e };
   let shared = null;
   const sharedTex = () => shared || (shared = Promise.all([tex('k_ao.jpg', t => { t.flipY = false; }), tex('k_dezen.jpg', t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 4); }), tex('k_lak.png', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(30, 30); }), tex('k_palubovka.jpg', t => { t.flipY = false; })]).catch(e => { shared = null; throw e; }));
@@ -154,7 +158,7 @@ window.__hraInit = function (X) {
   }
   const night = () => typeof window.__nightOverride === 'number' ? window.__nightOverride : clamp(1 - (X.sun.intensity - 0.05) / 0.9, 0, 1);
   let lastN = -1;
-  function lights(list) { const n = night(); if (Math.abs(n - lastN) > 0.01) { lastN = n; MATS.forEach(m => { if (m.userData.e0 === undefined) m.userData.e0 = m.envMapIntensity; m.envMapIntensity = m.userData.e0 * (1 - 0.86 * n); }); } list.forEach(c => { c.beam.visible = n > 0.15; c.beam.material.opacity = 0.75 * n; }); }
+  function lights(list) { const n = night(); if (Math.abs(n - lastN) > 0.01) { lastN = n; MATS.forEach(m => { if (m.userData.e0 === undefined) m.userData.e0 = m.envMapIntensity; m.envMapIntensity = m.userData.e0 * (1 - 0.86 * n); }); } list.forEach(c => { c.beam.visible = n > 0.15; c.beam.material.opacity = 0.5 * n; }); }
 
   // ============================================================= FYZIKA AUTA HRÁČA
   const ST = Object.assign(CAR, { vx: 0, vz: 0, w: 0, vy: 0, air: false, surfK: 1, slip: 0, thr: 0, brk: false, hb: false, wh: [0, 0, 0, 0], sp: 0, bp: 0, br: 0, bpv: 0, brv: 0, ax: 0, ay: 0, cam: 0, hitT: 0, lock: false });
@@ -308,7 +312,7 @@ window.__hraInit = function (X) {
       const p = pt(T, a.s, a.l), far = Math.hypot(p.x - ST.x, p.z - ST.z); a.x = p.x; a.z = p.z; const th = Math.atan2(-p.dz, p.dx) - Math.atan2(clamp(tl - a.l, -1, 1) * Math.min(2.4, a.v * 0.2), Math.max(6, a.v)) , dh = wrapA(th - a.h); a.h += far > 600 ? dh : dh * Math.min(1, dt * 9);
       a.c.root.visible = far < 900; if (!a.c.root.visible) { a.y = NaN; continue; }
       const c = Math.cos(a.h), s = -Math.sin(a.h), hy = f => { const x = p.x + c * f, z = p.z + s * f; return a.y === a.y && !T.top[p.i] ? surf(x, z, a.y).h : trkY(T, p.i, x, z); }, h1 = hy(LA), h2 = hy(-LB); if (h1 === h1 && h2 === h2) { const y = (h1 + h2) / 2; a.y = a.y === a.y && Math.abs(y - a.y) < 2 ? lerp(a.y, y, Math.min(1, dt * 16)) : y; a.pit += (clamp(Math.atan2(h1 - h2, WB), -0.5, 0.5) - a.pit) * Math.min(1, dt * 12); }
-      a.sp += a.v / a.c.R * dt; pose(a.c, a.x, a.y, a.z, a.h, a.pit, 0, clamp(dh * 2.5, -0.4, 0.4), a.sp, null, 0, 0, tv < a.v - 1); a.c.beam.visible = lastN > 0.15 && far < 250; a.c.beam.material.opacity = 0.5 * lastN;
+      a.sp += a.v / a.c.R * dt; pose(a.c, a.x, a.y, a.z, a.h, a.pit, 0, clamp(dh * 2.5, -0.4, 0.4), a.sp, null, 0, 0, tv < a.v - 1); a.c.beam.visible = lastN > 0.15 && far < 250; a.c.beam.material.opacity = 0.35 * lastN;
       // kontakt so súperom
       if (far < 5.5 && Math.abs(a.y - ST.y) < 2) { const r = 0.98, C = Math.cos(ST.h), S = -Math.sin(ST.h); for (const f of [-1.2, 0, 1.2]) for (const g of [-1.2, 0, 1.2]) { const cx = ST.x + C * f, cz = ST.z + S * f, ox = a.x + c * g, oz = a.z + s * g, d = Math.hypot(cx - ox, cz - oz); if (d >= 2 * r || d < 1e-4) continue; const nx = (cx - ox) / d, nz = (cz - oz) / d, avx = c * a.v, avz = s * a.v; ST.x += nx * (2 * r - d) * 0.6; ST.z += nz * (2 * r - d) * 0.6; ST.vx -= avx; ST.vz -= avz; const w0 = ST.w, hit = impulse(nx, nz, ox + nx * r, oz + nz * r, 0.05, 0.05) * 0.5; ST.w = w0 + clamp(ST.w - w0, -0.12, 0.12); ST.vx += avx; ST.vz += avz; a.pushV += clamp(-(nx * -p.dz + nz * p.dx) * (0.6 + hit * 0.5), -3, 3); a.v = Math.max(0, a.v - hit * 0.35 * (nx * c + nz * s < 0 ? 1 : -0.6)); if (hit > 1) { snd.thud(hit); ST.shake = Math.min(0.5, hit / 14); } } }
     }
