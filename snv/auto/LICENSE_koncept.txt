@@ -1,0 +1,5 @@
+koncept.glb, koncept_lo.glb, k_*.jpg, k_lak.png
+Based on "Car Concept", Eric Chadwick, Darmstadt Graphics Group GmbH - Khronos glTF Sample Assets
+https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept
+Original public domain (CC0) model by Unity Fan. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Changes: logos, licence plate and some hidden parts removed, wheels separated, simplified, materials rewritten.

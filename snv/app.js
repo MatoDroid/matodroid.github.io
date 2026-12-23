@@ -269,7 +269,7 @@
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1)); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: texture, color: new THREE.Color(0.8, 0.8, 0.8) }));
-    terrainDetail(m.material);
+    terrainDetail(m.material, PJ.near(g.boundingSphere.center.x, g.boundingSphere.center.z, g.boundingSphere.radius));
     return m;
   }
   function disposeMesh(m) { if (!m) return; scene.remove(m); m.geometry.dispose(); if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
@@ -355,18 +355,19 @@
   }
   // detailná vrstva: spoločná pre všetky dlaždice terénu, mieša sa v shaderi (cesty a budovy ostávajú nad ňou)
   const DET = { u: { dTex: { value: null }, dBox: { value: new THREE.Vector3(0, 0, 0) } }, key: '', c: null, gen: 0 };
-  function terrainDetail(m) {
+  const PJ = window.PODJAZD;   // cestný podjazd pod stanicou
+  function terrainDetail(m, cut) {
     m.onBeforeCompile = s => {
       s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
-      s.vertexShader = 'varying vec2 vDXZ;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      s.fragmentShader = 'varying vec2 vDXZ;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      s.vertexShader = 'varying vec2 vDXZ;\nvarying float vDY;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 vDW = modelMatrix * vec4(transformed, 1.0); vDXZ = vDW.xz; vDY = vDW.y;');
+      s.fragmentShader = 'varying vec2 vDXZ;\nvarying float vDY;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader.replace('#include <map_fragment>', `${cut ? PJ.glsl : ''}#include <map_fragment>
 vec2 duv = (vDXZ - dBox.xy) * dBox.z;
 if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y));
   diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dc).rgb * diffuse, dc.a);
 }`);
     };
-    m.customProgramCacheKey = () => 'terrainDetail';
+    m.customProgramCacheKey = () => cut ? 'terrainDetailPJ' : 'terrainDetail';
   }
   function detailUpdate() {
     const cx = walk ? camera.position.x : controls.target.x, cz = walk ? camera.position.z : controls.target.z, d = walk ? 0 : camera.position.distanceTo(controls.target);
@@ -436,7 +437,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     });
   }
   // v objekty.glb sú budovy (Budovy_*, Okna_Dvere_*) a zvyšok = cesty, mosty, voda, koľaje, značenie
-  const showParts = s => s.children.forEach(c => { c.visible = /^(Budovy|Okna_Dvere)/.test(c.name) ? showBld : showRoad && !ORT_HIDE_ROADS; });
+  const showParts = s => { if (window.__pj) window.__pj.visible = showRoad && !ORT_HIDE_ROADS; s.children.forEach(c => { c.visible = /^(Budovy|Okna_Dvere)/.test(c.name) ? showBld : showRoad && !ORT_HIDE_ROADS; }); };
   let ORT_HIDE_ROADS = false;   // v editore v režime ÚGKK sú cesty skryté, nech je vidno štátne ortofoto
   function fixColors(root) {   // Blender exportuje farby do COLOR_1 (COLOR_0 je biele) -> pouzi COLOR_1
     root.traverse(o => { if (o.isMesh && o.geometry.attributes.color_1) { o.geometry.setAttribute('color', o.geometry.attributes.color_1); o.geometry.deleteAttribute('color_1'); } });
@@ -526,6 +527,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   async function setObjects(t, want) {
     if (t.objBusy) return; t.objBusy = true;
     try {
+      if (want && t.name === '03_06' && !t.pj) { t.pj = PJ.build(styleMaterials); t.pj.visible = showRoad && !ORT_HIDE_ROADS; scene.add(t.pj); window.__pj = t.pj; }
       if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); showParts(s); t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
       else if (!want && t.obj) { disposeTree(t.obj); t.obj = null; }
     } catch (e) { console.warn('objekty', t.name, e.message); t.obj = false; }
@@ -594,7 +596,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     return NaN;
   }
   function groundAt(x, z, feetY) {
-    const g = heightAt(x, z); if (g !== g) return g;
+    const g = heightAt(x, z); if (g !== g) return g; const pf = feetY === undefined ? NaN : PJ.at(x, z, feetY); if (pf === pf) return pf; const pt = PJ.top(x, z, feetY === undefined ? 99 : feetY); if (pt === pt && pt > g) return pt;
     const b = bridgeAt(x, z, feetY === undefined ? g : feetY, 0.7);
     return b === b && b > g - 0.05 ? b : g;
   }
@@ -615,13 +617,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function enterWalk(x, z, yw, yy) {
     const y = yy !== undefined ? yy : heightAt(x, z); if (y !== y) return false;
     walk = true; controls.enabled = false; camera.position.set(x, y + EYE, z); yaw = yw === undefined ? yaw : yw; pitch = -0.05; applyLook();
-    $('badge').style.display = 'block'; $('rb').style.display = 'none'; if (TOUCH) $('joy').style.display = 'block'; $('btnWalk').textContent = 'Naspäť do mapy'; scene.fog.near = 400; scene.fog.far = 3000; return true;
+    $('badge').textContent = TOUCH ? 'PEŠO · ✕ späť do mapy' : 'PEŠO · Esc = späť'; $('badge').style.display = 'block'; $('rb').style.display = 'none'; if (TOUCH) $('joy').style.display = 'block'; $('btnWalk').textContent = 'Naspäť do mapy'; scene.fog.near = 400; scene.fog.far = 3000; return true;
   }
   function exitWalk() {
-    if (!walk) return; walk = false; controls.enabled = true; const p = camera.position.clone();
+    if (!walk) return; walk = false; controls.enabled = true; const p = CAR.on ? new THREE.Vector3(CAR.x, CAR.y + EYE, CAR.z) : camera.position.clone(); CAR.exit();
     camera.position.set(p.x - 150, p.y + 120, p.z + 200); controls.target.set(p.x, p.y - EYE, p.z); controls.update(); $('badge').style.display = 'none'; $('joy').style.display = 'none'; $('rb').style.display = 'flex'; $('btnWalk').textContent = 'Prejsť pešo'; scene.fog.near = 1500; scene.fog.far = 9000;
   }
-  function applyLook() { camera.rotation.order = 'YXZ'; camera.rotation.set(pitch, yaw, 0); }
+  function applyLook() { if (CAR.on) return; camera.rotation.order = 'YXZ'; camera.rotation.set(pitch, yaw, 0); }
   function flyTo(x, z, dist) {
     if (walk) exitWalk();
     const y = heightAt(x, z); const gy = y === y ? y : 400;
@@ -784,6 +786,29 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const r = ov.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
     const col = fx * ov.naturalWidth * 6, row = fy * ov.naturalHeight * 6; flyTo(col - HX, row - HY, 700);
   });
+
+  // ------------------------------------------------------------- jazda autom a preteky: všetko je v hra.js, tu je len stav a napojenie na mapu
+  // Beží v režime „walk“ (rovnaké vrstvy a dlaždice ako pešo), yaw = pohľad do strany oproti autu, pitch = sklon kamery.
+  const CAR = { on: false, btn: {}, x: 0, z: 0, y: 0, h: 0, v: 0, step() { }, exit() { } };
+  function carSnap(x, z, h) {   // najbližšia ulica s trasou MHD do 150 m, pravý pruh; inak presne zvolené miesto
+    let bd = 150, best = null;
+    for (const id in BUS.routes) {
+      const P = BUS.routes[id].P;
+      for (let i = 2; i < P.length; i += 2) {
+        const ax = P[i - 2], az = P[i - 1], dx = P[i] - ax, dz = P[i + 1] - az, L = Math.hypot(dx, dz); if (L < 0.5) continue;
+        const t = clamp(((x - ax) * dx + (z - az) * dz) / (L * L), 0, 1), d = Math.hypot(ax + dx * t - x, az + dz * t - z);
+        if (d < bd) { bd = d; best = { x: ax + dx * t - dz / L * 1.8, z: az + dz * t + dx / L * 1.8, h: Math.atan2(-dz, dx) }; }
+      }
+    }
+    return best || { x, z, h };
+  }
+  for (const b of $('carUi').querySelectorAll('button')) {   // tlačidlá na obrazovke, fungujú naraz (viac prstov)
+    const set = v => { CAR.btn[b.dataset.c] = v; b.classList.toggle('on', v); };
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) { } set(true); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => set(false));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+  }
+  addEventListener('keydown', e => { if (CAR.on && /^(Arrow|Space)/.test(e.code) && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
 
   // ------------------------------------------------------------- aktualizácia dlaždíc
   function rectDist(t, cx, cz) {
@@ -1520,7 +1545,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
         if (!g) { const fk = tr.l + '|' + (tr.k || '') + '|' + ty, fl = BUS.free[fk]; g = fl && fl.length ? fl.pop() : (ty === 'urbanway' ? makeBusU : ty === 'rosero' ? makeBusR : ty === 'crossway' ? makeBusC : makeBus)(tr.l, tr.k || ''); g.userData.fk = fk; BUS.act.set(k, g); scene.add(g); }
         setPlate(g, ecv);
         seen.add(k);
-        const h0 = heightAt(x - dx * 4, z - dz * 4), h1 = heightAt(x + dx * 4, z + dz * 4), hm = heightAt(x, z);
+        const hB = PJ.along(dx, dz) ? (X, Z) => { const p = PJ.at(X, Z, 33); return p === p ? p : heightAt(X, Z); } : heightAt, h0 = hB(x - dx * 4, z - dz * 4), h1 = hB(x + dx * 4, z + dz * 4), hm = hB(x, z);
         const y = Number.isFinite(hm) ? hm : (Number.isFinite(h0) ? h0 : 0);
         g.position.set(x, y + 0.05, z); g.rotation.set(0, 0, 0); g.rotation.y = Math.atan2(-dz, dx);
         if (Number.isFinite(h0) && Number.isFinite(h1)) g.rotation.z = Math.atan2(h1 - h0, 8);
@@ -2155,12 +2180,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   let last = performance.now();
   function loop(now) {
-    requestAnimationFrame(loop); const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (walk) {
+    requestAnimationFrame(loop); const dtR = Math.min(0.5, Math.max(0, (now - last) / 1000)), dt = Math.min(0.05, dtR); last = now;
+    if (CAR.on) CAR.step(dtR);
+    else if (walk) {
       let sp = (keys.ShiftLeft || keys.ShiftRight ? 12 : 3.5) * dt; let f = 0, s = 0;
       if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1; if (keys.KeyD || keys.ArrowRight) s += 1; if (keys.KeyA || keys.ArrowLeft) s -= 1;
       if (jid !== null) { const m = Math.hypot(jv.x, jv.y); if (m > 0.15) { f = -jv.y; s = jv.x; sp = (3.5 + 8.5 * Math.max(0, (m - 0.75) / 0.25)) * dt; } }   // joystick: okraj = beh
-      if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h) { camera.position.x = nx; camera.position.z = nz; } }
+      if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); const pw = PJ.at(camera.position.x, camera.position.z, camera.position.y - EYE), pl = PJ.loc(nx, nz); if (h === h && !(pw === pw && Math.abs(pl[1]) > PJ.HW - 0.3)) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
     updateNight(dt); update(now); updateBuses(); updateSigns(now);
@@ -2181,7 +2207,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (SAVED && SAVED.t && SAVED.p && SAVED.t.every(isFinite) && SAVED.p.every(isFinite)) { controls.target.set(...SAVED.t); camera.position.set(...SAVED.p); controls.update(); }
       else flyTo(821, -1709, 1400);
       setInterval(() => { if (walk) return; try { localStorage.setItem('pohlad', JSON.stringify({ t: controls.target.toArray(), p: camera.position.toArray() })); } catch (e) { } }, 1500);   // ukladá polohu každých 1,5 s
-      window.__app = { makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
+      window.__app = { makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
+      if (window.__hraInit) window.__hraInit({
+        $, scene, camera, renderer, tiles, heightAt, sun, target: controls.target, CAR, BUS, DZ, SM, MLOAD, loadGLB, rectDist, resize, enterWalk, exitWalk, snap: carSnap, keys: () => keys, clearKeys: () => { keys = {}; }, drag: () => drag, touch: () => TOUCH,
+        view: { get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }, detail: () => detail, setDetail: v => { detail = v; }, refresh: () => { lastUpd = 0; DZ.last = 0; },
+        where: () => { const d = camera.getWorldDirection(new THREE.Vector3()), p = walk ? camera.position : pick({ clientX: innerWidth / 2, clientY: innerHeight / 2 }) || controls.target; return { x: p.x, z: p.z, h: Math.atan2(-d.z, d.x) }; }
+      });
       $('loader').style.display = 'none'; requestAnimationFrame(loop);
     } catch (e) { $('lmsg').textContent = 'Chyba: ' + e.message; console.error(e); }
   })();
