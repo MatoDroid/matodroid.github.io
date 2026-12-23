@@ -2186,7 +2186,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       let sp = (keys.ShiftLeft || keys.ShiftRight ? 12 : 3.5) * dt; let f = 0, s = 0;
       if (keys.KeyW || keys.ArrowUp) f += 1; if (keys.KeyS || keys.ArrowDown) f -= 1; if (keys.KeyD || keys.ArrowRight) s += 1; if (keys.KeyA || keys.ArrowLeft) s -= 1;
       if (jid !== null) { const m = Math.hypot(jv.x, jv.y); if (m > 0.15) { f = -jv.y; s = jv.x; sp = (3.5 + 8.5 * Math.max(0, (m - 0.75) / 0.25)) * dt; } }   // joystick: okraj = beh
-      if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); const pw = PJ.at(camera.position.x, camera.position.z, camera.position.y - EYE), pl = PJ.loc(nx, nz); if (h === h && !(pw === pw && Math.abs(pl[1]) > PJ.HW - 0.3)) { camera.position.x = nx; camera.position.z = nz; } }
+      if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h && PJ.step(camera.position.x, camera.position.z, camera.position.y - EYE, nx, nz)) { camera.position.x = nx; camera.position.z = nz; } }
       const gy = groundAt(camera.position.x, camera.position.z, camera.position.y - EYE); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
     updateNight(dt); update(now); updateBuses(); updateSigns(now);

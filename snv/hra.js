@@ -121,6 +121,20 @@ window.__hraInit = function (X) {
   let shared = null;
   const sharedTex = () => shared || (shared = Promise.all([tex('k_ao.jpg', t => { t.flipY = false; }), tex('k_dezen.jpg', t => { t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, 4); }), tex('k_lak.png', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(30, 30); }), tex('k_palubovka.jpg', t => { t.flipY = false; })]).catch(e => { shared = null; throw e; }));
   const glbs = {}, glb = n => glbs[n] || (glbs[n] = X.loadGLB(`auto/${n}.glb`).then(s => { if (!s) throw new Error(n); return s; }).catch(e => { delete glbs[n]; throw e; }));
+  // predné kolesá sú v modeli vytočené „napevno“ (~25°): os kolesa = smer najmenšieho rozptylu vrcholov, otočíme ju do osi z
+  function straighten(m) {
+    for (const c of m.children) {
+      if (!/^WheelFront(L|R)/.test(c.name) || /strmen/.test(c.name)) continue;
+      const geos = o => { const g = []; o.traverse(x => { if (x.isMesh) g.push(x.geometry); }); return g; }, G = geos(c); if (!G.length || G[0].userData.rovne) continue;
+      const C = [0, 0, 0, 0, 0, 0]; for (const g of G) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); C[0] += x * x; C[1] += y * y; C[2] += z * z; C[3] += x * y; C[4] += x * z; C[5] += y * z; } }
+      const t = C[0] + C[1] + C[2], v = new THREE.Vector3(0, 0, 1);
+      for (let i = 0; i < 80; i++) v.set((t - C[0]) * v.x - C[3] * v.y - C[4] * v.z, -C[3] * v.x + (t - C[1]) * v.y - C[5] * v.z, -C[4] * v.x - C[5] * v.y + (t - C[2]) * v.z).normalize();
+      if (v.z < 0) v.negate();
+      const q = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(v, new THREE.Vector3(0, 0, 1)));
+      const side = c.name.slice(0, 11), pad = m.children.filter(x => x.name.startsWith(side) && /strmen/.test(x.name));
+      for (const g of G.concat(...pad.map(geos))) if (!g.userData.rovne) { g.applyMatrix4(q); g.userData.rovne = +(Math.acos(Math.min(1, v.z)) * 180 / Math.PI).toFixed(1); }
+    }
+  }
   async function makeKoncept(color, lo) {
     const [src, [ao, dz, lak, pal]] = await Promise.all([glb(lo ? 'koncept_lo' : 'koncept'), sharedTex()]), env = envMap(), root = new THREE.Group(), body = new THREE.Group(), m = src.clone(true), M = {};
     const Std = o => new THREE.MeshStandardMaterial(Object.assign({ envMap: env, envMapIntensity: 0.9 }, lo ? {} : { aoMap: ao, aoMapIntensity: 0.85 }, o));
@@ -137,6 +151,7 @@ window.__hraInit = function (X) {
     const wheels = [], pads = [];
     m.traverse(o => { if (o.isMesh) { const n = o.material.name, k = M[n] || (M[n] = (mk[n] || (() => Std({ color: 0x0d0e10, roughness: 0.6, metalness: 0.1, envMapIntensity: 0.5 })))()); k.name = n; MATS.add(k); o.material = k; o.castShadow = n !== 'Glass'; o.receiveShadow = false; if (n === 'Glass') o.renderOrder = 3; } });
     m.scale.z = 0.9; m.updateMatrixWorld(true);
+    straighten(m);
     for (const c of [...m.children]) { const w = /^Wheel(Front|Rear)(L|R)/.exec(c.name); if (!w) continue; const q = { o: c, front: w[1] === 'Front', x: c.position.x, z: c.position.z * 0.9, y0: c.position.y, i: (w[1] === 'Front' ? 0 : 2) + (w[2] === 'L' ? 0 : 1) }; c.rotation.order = 'YXZ'; (/strmen/.test(c.name) ? pads : wheels).push(q); const h = new THREE.Group(); h.scale.z = 0.9; root.add(h); h.add(c); }
     body.add(m); root.add(body); root.rotation.order = 'YZX';
     return { root, body, wheels, pads, brake: M.Brakelight, head: M.Headlight, R: 0.384, L: 4.36, W: 1.98, name: 'Koncept', P: { amax: 9.8, pow: 330, vmax: 62, mu: 1.32 }, setColor: c => M['Paint 1 Carmine'].color.setHex(c) };
