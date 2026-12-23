@@ -63,6 +63,13 @@ window.__hraInit = function (X) {
     if (low < 1e9 && best < low && low - y < 1.8 && low - best < 1.8) { best = low; bk = lk; }   // nízky nábeh mosta: pod ním sa jazdiť nedá, auto naň vyjde
     if (best < -1e8) { best = low; bk = lk; } SF.h = best; SF.k = bk; return SF;
   }
+  // výška pre chodca: rovnaké povrchy ako pre auto (cesta, most, schody aj terén), aby pred mostom neprepadol na terén; NaN = mriežka dlaždice ešte nie je hotová
+  let walkT = 0;
+  function walkY(x, z, y) {
+    CAR.x = x; CAR.z = z; if (walkT++ % 3 === 0) syncGrids(false);
+    let t = null; for (const q of tiles.values()) if (q.obj && X.rectDist(q, x, z) <= 0) { t = q; break; }
+    return t && GR.has(t.obj) ? surf(x, z, y).h : NaN;
+  }
   // steny: rez trojuholníkov rovinou vo výške Y -> úsečky; f(bod na stene, vzdialenosť)
   function walls(x, z, r, Y, f) {
     PJ.walls(x, z, r, Y, f, seg);
@@ -485,5 +492,5 @@ body.auto .panel{display:none}body.auto #badge{z-index:6}
   };
   $('btnCar').addEventListener('click', () => { if (CAR.on) X.exitWalk(); else free().catch(fail); });
   $('btnRace').addEventListener('click', () => hud.menu(true));
-  window.__hra = { ST, RACE, GR, surf, walls, opt, startRace, free, resetCar, place, syncGrids, loadTracks, near: () => near, fallen, phys, trkY, pt, hud, swapCar };
+  window.__hra = { walkY, ST, RACE, GR, surf, walls, opt, startRace, free, resetCar, place, syncGrids, loadTracks, near: () => near, fallen, phys, trkY, pt, hud, swapCar };
 };
