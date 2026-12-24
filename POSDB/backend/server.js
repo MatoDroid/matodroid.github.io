@@ -257,7 +257,10 @@ app.post('/orders/paid', (req, res) => {
 // Endpoint: Generovanie QR kódu
 app.get('/generate-qr', async (req, res) => {
     const { amount, table } = req.query;
-    const IBAN = 'SK8975000000000012345671';
+    const IBAN = process.env.IBAN;
+    if (!IBAN) {
+        return res.status(500).json({ error: 'Nie je nastavená premenná IBAN.' });
+    }
     const beneficiaryName = 'Moje Meno';
     const dueDate = '20241231';
     const variableSymbol = table;
