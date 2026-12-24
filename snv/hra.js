@@ -21,11 +21,11 @@ window.__hraInit = function (X) {
     return { P, K, C, L, x0, z0, x1, z1, nx, nz };
   }
   function tris(mesh, wall, out, k) {   // vyberie steny (strmé) alebo povrchy (ploché) zo siete
-    const g = mesh.geometry, A = g.attributes.position, I = g.index ? g.index.array : null, n = (I ? I.length : A.count) / 3 | 0;
+    const g = mesh.geometry, A = g.attributes.position, I = g.index ? g.index.array : null, t0 = I ? g.drawRange.start / 3 : 0, n = I ? Math.min(I.length / 3 - t0, g.drawRange.count / 3) | 0 : A.count / 3 | 0;   // sieť môže byť len časť spoločných indexov
     mesh.updateMatrixWorld(true); const e = mesh.matrixWorld.elements; let a = A.array, st = 3, of = 0; if (A.isInterleavedBufferAttribute) { a = A.data.array; st = A.data.stride; of = A.offset; }
     const P = new Float32Array(n * 9); let m = 0; const v = new Float64Array(9);
     for (let t = 0; t < n; t++) {
-      for (let c = 0; c < 3; c++) { const i = (I ? I[t * 3 + c] : t * 3 + c) * st + of, x = a[i], y = a[i + 1], z = a[i + 2]; v[c * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; v[c * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; v[c * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
+      for (let c = 0; c < 3; c++) { const i = (I ? I[(t0 + t) * 3 + c] : t * 3 + c) * st + of, x = a[i], y = a[i + 1], z = a[i + 2]; v[c * 3] = e[0] * x + e[4] * y + e[8] * z + e[12]; v[c * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; v[c * 3 + 2] = e[2] * x + e[6] * y + e[10] * z + e[14]; }
       const ux = v[3] - v[0], uy = v[4] - v[1], uz = v[5] - v[2], wx = v[6] - v[0], wy = v[7] - v[1], wz = v[8] - v[2], nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, l = Math.hypot(nx, ny, nz);
       if (l < 1e-9 || (Math.abs(ny) / l < 0.5) !== wall) continue; P.set(v, m * 9); m++;
     }
@@ -93,13 +93,11 @@ window.__hraInit = function (X) {
   let obst = null;
   function loadObst() {
     const J = u => fetch(u).then(r => r.ok ? r.json() : []).catch(() => []);
-    return obst || (obst = Promise.all([fetch('stromy_body.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b)).catch(() => []), J('lampy_body.json'), J('stlpy_zbgis.json'), J('zbgis_body.json'), J('vedenia_osm.json'), J('ploty_osm.json'), J('ploty_zbgis.json')]).then(([T, L, S, B, V, O, Z]) => {
+    return obst || (obst = Promise.all([fetch('stromy_body.bin').then(r => r.arrayBuffer()).then(b => new Float32Array(b)).catch(() => []), J('lampy_body.json'), J('vedenia_osm.json'), J('ploty_osm.json')]).then(([T, L, V, O]) => {
       for (let i = 0; i + 6 < T.length; i += 7) addP(T[i], -T[i + 1], clamp(T[i + 3] * 0.018, 0.14, 0.4), 'lTree');
-      L.forEach(b => { if (!b.off) addP(b.x, -b.y, 0.12, 'lLamp'); }); S.forEach(p => addP(p.x, -p.y, 0.16, 'lZStl'));
-      [['komin', 1, 'lZKom'], ['veza', 1.2, 'lZVez'], ['transformator', 1, 'lZTra'], ['strom', 0.25, 'lZStr']].forEach(([k, r, id]) => (B[k] || []).forEach(p => addP(p.x, -p.y, r, id)));
+      L.forEach(b => { if (!b.off) addP(b.x, -b.y, 0.12, 'lLamp'); });
       V.forEach(l => (l.p || []).forEach(i => l.v[i] && addP(l.v[i][0], -l.v[i][1], 0.2, 'lVed')));
       O.forEach(f => { for (let i = 0; i + 1 < f.v.length; i++) addF(f.v[i], f.v[i + 1], 'lPlot'); });
-      (Z.plot || []).forEach(s => addF([s[0], s[1]], [s[2], s[3]], 'lZPlot')); (Z.zivy_plot || []).forEach(s => addF([s[0], s[1]], [s[2], s[3]], 'lZZiv'));
       const seen = new Set(); (SM.list || []).forEach(s => { const k = Math.round(s.x * 2) + '_' + Math.round(s.y * 2); if (!seen.has(k)) { seen.add(k); addP(s.x, -s.y, 0.12, ''); } });
     }));
   }
@@ -196,7 +194,7 @@ window.__hraInit = function (X) {
   const fallen = [];   // zrazené značky
   function hitSign(i, g) {
     const v = Math.hypot(ST.vx, ST.vz); if (v < 0.6) return; const p = { g, i, x: g.position.x, y: g.position.y, z: g.position.z, q: g.quaternion.clone(), vx: ST.vx * 1.05 + (Math.random() - 0.5) * 2, vz: ST.vz * 1.05 + (Math.random() - 0.5) * 2, vy: Math.min(5, 1 + v * 0.16), a: 0, wa: 3 + v * 0.35, sp: (Math.random() - 0.5) * 6, ax: new V3(ST.vz, 0, -ST.vx).normalize(), live: true };
-    g.userData.down = true; fallen.push(p); ST.vx *= 0.965; ST.vz *= 0.965; ST.hitT = 0.25; snd.clang(v); RACE.signs++;
+    g.userData.down = true; DZ.redraw(); fallen.push(p); ST.vx *= 0.965; ST.vz *= 0.965; ST.hitT = 0.25; snd.clang(v); RACE.signs++;
   }
   function stepSigns(dt) {
     const q = new THREE.Quaternion(), yq = new THREE.Quaternion(), Y = new V3(0, 1, 0);
@@ -206,7 +204,7 @@ window.__hraInit = function (X) {
       p.g.quaternion.copy(q.setFromAxisAngle(p.ax, p.a)).multiply(yq.setFromAxisAngle(Y, p.yaw)).multiply(p.q);
     }
   }
-  function restoreSigns() { fallen.forEach(p => { p.g.position.set(p.x, p.y, p.z); p.g.quaternion.copy(p.q); p.g.userData.down = false; }); fallen.length = 0; }
+  function restoreSigns() { fallen.forEach(p => { p.g.position.set(p.x, p.y, p.z); p.g.quaternion.copy(p.q); p.g.userData.down = false; }); if (fallen.length) DZ.redraw(); fallen.length = 0; }
   let near = { t: 0, x: 1e9, z: 0, signs: [], pts: [], fen: [] };
   function gather() {   // blízke prekážky sa hľadajú každých pár metrov, nie v každom kroku
     if (Math.hypot(ST.x - near.x, ST.z - near.z) < 4 && ++near.t < 60) return; near = { t: 0, x: ST.x, z: ST.z, signs: [], pts: [], fen: [] }; const R = 9;
