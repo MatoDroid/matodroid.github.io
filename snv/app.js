@@ -153,7 +153,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261225a';
+  const GLB_VER = '20261225b';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const RY = window.RYCHLOST, novaSnimka = RY.zorad(renderer, camera);
   const texCache = new Map();
@@ -180,7 +180,7 @@
       const sharp = () => { const q = t.mesh && t.mesh.material.map; return q && q.isCanvasTexture ? q : null; };
       const jpg = sharp() ? null : await tex(`tiles/${t.name}/${k === 0 ? 'tex.jpg' : 'tex_lo.jpg'}`, true);
       const x0 = t.c0 - HX, z0 = t.r0 - HY, mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.8, 0.8, 0.8) });
-      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750));
+      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750), zemPri(x0, z0));
       const m = await RY.teren(hd, k, t.lods[k].stride, x0, z0, mat, camera.position);
       const texture = sharp() || jpg || await tex(`tiles/${t.name}/tex_lo.jpg`, true); if (jpg && jpg !== texture) jpg.dispose();
       mat.map = texture;
@@ -256,18 +256,43 @@
   // detailná vrstva: spoločná pre všetky dlaždice terénu, mieša sa v shaderi (cesty a budovy ostávajú nad ňou)
   const DET = { u: { dTex: { value: null }, dBox: { value: new THREE.Vector3(0, 0, 0) } }, key: '', c: null, gen: 0 };
   const PJ = window.PODJAZD;   // cestný podjazd pod stanicou
-  function terrainDetail(m, cut) {
-    m.onBeforeCompile = s => {
-      s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
-      s.vertexShader = 'varying vec2 vDXZ;\nvarying float vDY;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 vDW = modelMatrix * vec4(transformed, 1.0); vDXZ = vDW.xz; vDY = vDW.y;');
-      s.fragmentShader = 'varying vec2 vDXZ;\nvarying float vDY;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader.replace('#include <map_fragment>', `${cut ? PJ.glsl : ''}#include <map_fragment>
+  // jemná textúra trávy a dlažby zblízka (praca/83_zem_namestie.py): farbu dáva ortofoto, štruktúru detail.jpg (R tráva, G dlažba), triedu maska.png
+  const ZEM = { u: { zMask: { value: null }, zDet: { value: null }, zBox: { value: new THREE.Vector4(0, 0, 0, 0) } }, B: [858, -1795, 738, 460] };
+  const ZEM_ON = !/[?&]zem=0/.test(location.search);
+  function zemPri(x, z) {
+    const [a, b, w, h] = ZEM.B; if (!ZEM_ON || x > a + w || x + 1001 < a || z > b + h || z + 1001 < b) return false;
+    if (!ZEM.u.zMask.value) {
+      let n = 0; const ok = () => { if (++n === 2) ZEM.u.zBox.value.set(a, b, 1 / w, 1 / h); };
+      const m = ZEM.u.zMask.value = TL.load('zem/maska.png', ok); m.format = THREE.LuminanceAlphaFormat; m.generateMipmaps = false; m.minFilter = THREE.LinearFilter;
+      const d = ZEM.u.zDet.value = TL.load('zem/detail.jpg', ok); d.wrapS = d.wrapT = THREE.RepeatWrapping; d.anisotropy = maxA;
+    }
+    return true;
+  }
+  const ZEM_GLSL = `
+vec2 zuv = (vDXZ - zBox.xy) * zBox.zw;
+vec3 zg1 = texture2D(zDet, vDXZ / 2.6).rgb;
+vec3 zg2 = texture2D(zDet, vec2(vDXZ.y * 0.8 + vDXZ.x * 0.6, vDXZ.x * 0.8 - vDXZ.y * 0.6) / 7.1).rgb;
+float zp = texture2D(zDet, vDXZ / 2.0).g;
+vec4 zm = texture2D(zMask, vec2(zuv.x, 1.0 - zuv.y));
+if (zBox.z > 0.0 && zuv.x > 0.0 && zuv.y > 0.0 && zuv.x < 1.0 && zuv.y < 1.0) {
+  float zt = clamp(zm.r + (zg1.r - 0.5) * 1.6 * (1.0 - abs(zm.r * 2.0 - 1.0)), 0.0, 1.0);   // okraj trávnika nie je hladký
+  float zk = mix(1.0 + (zp - 0.5) * 1.7, clamp(1.0 + (zg1.r - 0.5) * 4.6 + (zg2.r - 0.5) * 2.4, 0.2, 2.4), zt);
+  float zf = zm.a * (1.0 - smoothstep(35.0, 90.0, vZD));
+  vec3 zg = mix(vec3(0.085, 0.135, 0.032), vec3(0.15, 0.17, 0.05), clamp((zg2.r - 0.5) * 3.0 + 0.4, 0.0, 1.0));   // tráva: tiene zapečené v snímke zblízka zosvetliť
+  diffuseColor.rgb = mix(diffuseColor.rgb, zg, 0.5 * zt * zf) * mix(1.0, zk, zf);
+}`;
+  function terrainDetail(m, cut, zem) {
+    m.onBeforeCompile = s => {   // cameraPosition Lambert v r128 nedostáva, vzdialenosť ide z vertex shadera
+      s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox; if (zem) Object.assign(s.uniforms, ZEM.u);
+      s.vertexShader = 'varying vec2 vDXZ;\nvarying float vDY;\n' + (zem ? 'varying float vZD;\n' : '') + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 vDW = modelMatrix * vec4(transformed, 1.0); vDXZ = vDW.xz; vDY = vDW.y;' + (zem ? '\nvZD = length((viewMatrix * vDW).xyz);' : ''));
+      s.fragmentShader = 'varying vec2 vDXZ;\nvarying float vDY;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + (zem ? 'varying float vZD;\nuniform sampler2D zMask;\nuniform sampler2D zDet;\nuniform vec4 zBox;\n' : '') + s.fragmentShader.replace('#include <map_fragment>', `${cut ? PJ.glsl : ''}#include <map_fragment>
 vec2 duv = (vDXZ - dBox.xy) * dBox.z;
 if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y));
   diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dc).rgb * diffuse, dc.a);
-}`);
+}${zem ? ZEM_GLSL : ''}`);
     };
-    m.customProgramCacheKey = () => cut ? 'terrainDetailPJ' : 'terrainDetail';
+    m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '');
   }
   function detailUpdate() {
     const cx = walk ? camera.position.x : controls.target.x, cz = walk ? camera.position.z : controls.target.z, d = walk ? 0 : camera.position.distanceTo(controls.target);
