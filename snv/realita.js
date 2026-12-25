@@ -245,11 +245,18 @@
             c += (texture2D(tD, vUv + uDir * 3.231).rgb + texture2D(tD, vUv - uDir * 3.231).rgb) * 0.070; gl_FragColor = vec4(c, 1.0); }` });
       const comp = new THREE.ShaderMaterial({
         uniforms: { tD: { value: null }, tB: { value: null }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uExpo: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1.08 },
-          uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 }, uAsp: { value: 1 } },
+          uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 }, uAsp: { value: 1 }, uFx: { value: new THREE.Vector2() } },
         vertexShader: VS, depthTest: false, depthWrite: false,
-        fragmentShader: `uniform sampler2D tD, tB; uniform vec2 uSun; uniform float uRays, uExpo, uSat, uTime, uRain, uFlash, uAsp; uniform vec3 uTint; varying vec2 vUv;
+        fragmentShader: `uniform sampler2D tD, tB; uniform vec2 uSun; uniform float uRays, uExpo, uSat, uTime, uRain, uFlash, uAsp; uniform vec2 uFx; uniform vec3 uTint; varying vec2 vUv;
           float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
           vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+          float lum(vec3 c){ float l = dot(c, vec3(0.299, 0.587, 0.114)); return sqrt(l / (1.0 + l)); }
+          // počas jazdy: vyhladenie hrán z hotového obrázka (FXAA) namiesto 4 vzoriek na pixel; uFx = veľkosť pixelu, 0 = vypnuté
+          vec3 fxaa(vec2 p){
+            vec3 m = texture2D(tD, p).rgb; float M = lum(m), a = lum(texture2D(tD, p + vec2(-uFx.x, -uFx.y)).rgb), b = lum(texture2D(tD, p + vec2(uFx.x, -uFx.y)).rgb), c = lum(texture2D(tD, p + vec2(-uFx.x, uFx.y)).rgb), d = lum(texture2D(tD, p + uFx).rgb);
+            float lo = min(M, min(min(a, b), min(c, d))), hi = max(M, max(max(a, b), max(c, d))); if (hi - lo < max(0.03, hi * 0.11)) return m;
+            vec2 q = vec2(-((a + b) - (c + d)), (a + c) - (b + d)); float k = 1.0 / (min(abs(q.x), abs(q.y)) + max((a + b + c + d) * 0.03125, 0.0078)); q = clamp(q * k, -8.0, 8.0) * uFx;
+            vec3 A = 0.5 * (texture2D(tD, p - q / 6.0).rgb + texture2D(tD, p + q / 6.0).rgb), B = 0.5 * A + 0.25 * (texture2D(tD, p - q * 0.5).rgb + texture2D(tD, p + q * 0.5).rgb); float l = lum(B); return l < lo || l > hi ? A : B; }
           void main(){
             vec2 uv = vUv;
             // kvapky na objektíve pri daždi
@@ -261,7 +268,7 @@
               uv += (f - o) * m * 0.08;
             }
             vec2 cd = (uv - 0.5); float ca = dot(cd, cd) * 0.006;
-            vec3 col = vec3(texture2D(tD, uv + cd * ca).r, texture2D(tD, uv).g, texture2D(tD, uv - cd * ca).b);
+            vec3 col = uFx.x > 0.0 ? fxaa(uv) : vec3(texture2D(tD, uv + cd * ca).r, texture2D(tD, uv).g, texture2D(tD, uv - cd * ca).b);
             col += texture2D(tB, uv).rgb * 0.35;
             if (uRays > 0.001) {   // lúče slnka (radiálne rozmazanie jasných miest smerom od slnka)
               vec2 dl = (uv - uSun) / 40.0; vec2 tc = uv; float dec = 1.0; vec3 r = vec3(0.0);
@@ -363,6 +370,8 @@
       if (post) {
         renderer.getDrawingBufferSize(size);
         if (size.x !== post.w || size.y !== post.h) { post.w = size.x; post.h = size.y; post.rtS.setSize(size.x, size.y); post.rtA.setSize(size.x >> 2, size.y >> 2); post.rtB.setSize(size.x >> 2, size.y >> 2); }
+        const jazda = !!(A.CAR && A.CAR.on), vz = jazda ? 0 : A.low ? 2 : 4; if (post.rtS.samples !== vz) { post.rtS.samples = vz; post.rtS.dispose(); }   // 4 vzorky na pixel stoja na slabej grafike polovicu snímky
+        post.comp.uniforms.uFx.value.set(jazda ? 1 / size.x : 0, jazda ? 1 / size.y : 0);
         const c = post.comp.uniforms; c.uTime.value = T; c.uRain.value = W.rain * (camera.position.y - tg3.y < 400 ? 1 : 0.3); c.uFlash.value = fl * 0.5; c.uAsp.value = size.x / size.y;
         const sp3 = sunV.clone().multiplyScalar(5000).add(camera.position).project(camera);
         const onScr = sp3.z < 1 && Math.abs(sp3.x) < 1.4 && Math.abs(sp3.y) < 1.4;

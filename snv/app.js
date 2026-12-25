@@ -238,17 +238,19 @@
   }
   const sharpTex = (cv, enc) => { const t = new THREE.CanvasTexture(cv); t.encoding = enc; t.anisotropy = maxA; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; return t; };
   // textúry dlaždíc: poradie podľa vzdialenosti od kamery, dve naraz
-  const SHQ = []; let shRun = 0;
+  const SHQ = []; let shRun = 0, shCaka = 0;
+  const vJazde = () => CAR.on && CAR.rychlo > 0;   // počas rýchlej jazdy sa ostré ortofoto neskladá ani nenahráva (každé nahratie = zaseknutie 100–200 ms)
   function sharpTile(t, k) { SHQ.push({ t, k, m: t.mesh }); pumpSharp(); }
   async function pumpSharp() {
-    if (shRun >= 2 || !SHQ.length) return; shRun++;
+    if (shRun >= 2 || !SHQ.length) return; if (vJazde()) { if (!shCaka) shCaka = setTimeout(() => { shCaka = 0; pumpSharp(); pumpSharp(); }, 1000); return; } shRun++;
     const dist = j => rectDist(j.t, camera.position.x, camera.position.z) + j.k * 100;
     SHQ.sort((p, q) => dist(p) - dist(q)); const { t, k, m } = SHQ.shift(), alive = () => t.mesh === m;
     try {
       if (alive()) {
         const W = (TOUCH ? [1536, 768, 512, 384] : [2560, 1024, 640, 512])[k];
         const cv = await sharpCanvas(t.c0 - HX - 0.5, t.r0 - HY - 0.5, 1001, W, [18, 17, 16, 15][k], m.material.map, alive, false, !ORTHO_ROOF.size || ORTHO_ROOF.has(t.name));
-        if (cv) { const tx = sharpTex(cv, THREE.sRGBEncoding); m.material.map.dispose(); m.material.map = tx; if (t.roofU) t.roofU.ortho.value = tx; }
+        while (cv && vJazde() && alive()) await new Promise(r => setTimeout(r, 500));
+        if (cv && alive()) { const tx = sharpTex(cv, THREE.sRGBEncoding); m.material.map.dispose(); m.material.map = tx; if (t.roofU) t.roofU.ortho.value = tx; }
       }
     } catch (e) { console.warn('ortofoto', t.name, e.message); }
     shRun--; pumpSharp();
@@ -295,6 +297,7 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
     m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '');
   }
   function detailUpdate() {
+    if (vJazde()) { DET.gen++; DET.key = ''; return; }   // za jazdy ostáva posledná; po zastavení sa načíta nová
     const cx = walk ? camera.position.x : controls.target.x, cz = walk ? camera.position.z : controls.target.z, d = walk ? 0 : camera.position.distanceTo(controls.target);
     const L = d < 170 ? [20, 110] : d < 420 ? [19, 220] : null;
     if (!L) { DET.u.dBox.value.z = 0; DET.key = ''; DET.c = null; DET.gen++; return; }
@@ -1778,7 +1781,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   const DZI = new Map(), DZB = new Map(), dzbC = (() => { const c = document.createElement('canvas'); c.width = c.height = 16; return c.getContext('2d', { willReadFrequently: true }); })();
   let dzbT = 0;
   function zadna(m) {
-    if (m.userData.zad) return m.userData.zad; const im = m.map && m.map.image; if (!im || !m.emissive || !m.emissive.r || im.complete === false || !im.width) return m; if (performance.now() - dzbT > 5) { DZ.viac = true; return m; }
+    if (m.userData.zad) return m.userData.zad; const im = m.map && m.map.image; if (!im || !m.emissive || !m.emissive.r || im.complete === false || !im.width) return m; if (vJazde()) return m;   // čítanie obrázka z grafiky stojí 100–400 ms, za jazdy radšej o pár kreslení viac
+    if (performance.now() - dzbT > 5) { DZ.viac = true; return m; }
     dzbC.clearRect(0, 0, 16, 16); dzbC.drawImage(im, 0, 0, 16, 16); const d = dzbC.getImageData(0, 0, 16, 16).data; let k = ''; for (let i = 3; i < d.length; i += 4) k += d[i] > 127 ? 1 : 0;
     if (!DZB.has(k)) DZB.set(k, m); return m.userData.zad = DZB.get(k);
   }

@@ -176,13 +176,41 @@ window.__hraInit = function (X) {
     root.add(body); root.rotation.order = 'YZX';
     return { root, body, wheels, pads: [], brake: zad, head: pred, R: 0.325, L: 4.55, W: 1.9, name: 'Dacia', P: { amax: 6, pow: 135, vmax: 50, mu: 1.2 }, setColor() { } };
   }
+  // žiara svetiel v noci (rovnaká ako v Android Auto, CarLights.kt + carlight.mat): štvorce otočené ku kamere, z opačnej strany miznú; 4 svetlá = 1 kreslenie
+  const SVETLA = {}, HALO = { vertexShader: `attribute vec2 roh; attribute vec3 smer; attribute vec4 farba; uniform float uN, uB; varying vec2 vP; varying vec3 vC;
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vec3 k = normalize(cameraPosition - w.xyz), d = normalize(mat3(modelMatrix) * smer); vec2 v = farba.w > 0.5 ? vec2(0.42) : vec2(0.34, 0.62);
+        w.xyz += k * 0.3 + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * roh.x * v.x + vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]) * roh.y * v.y;
+        vP = roh; vC = farba.rgb * uN * smoothstep(-0.1, 0.5, dot(k, d)) * (farba.w > 0.5 ? 1.0 : 1.0 + uB); gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: 'varying vec2 vP; varying vec3 vC; void main(){ float r = clamp(1.0 - length(vP), 0.0, 1.0); gl_FragColor = vec4(vC * (r * r * 0.7 + smoothstep(0.62, 0.95, r)), 1.0); }' };
+  function stredy(c) {   // stredy svetiel v osiach auta (+x dopredu, +z vpravo): Dacia ako v Android Auto, inak z tvaru skiel
+    if (c.name === 'Dacia') return [[2.10, 0.75, -0.62, 1], [2.10, 0.75, 0.62, 1], [-2.08, 1.08, -0.68, -1], [-2.08, 1.08, 0.68, -1]]; if (SVETLA[c.name]) return SVETLA[c.name];
+    const o = [], v = new V3(); c.root.updateMatrixWorld(true); const inv = c.root.matrixWorld.clone().invert(); for (const [m, d] of [[c.head, 1], [c.brake, -1]]) { const S = [[0, 0, 0, 0], [0, 0, 0, 0]]; c.root.traverse(q => { if (!q.isMesh || q.material !== m) return; const P = q.geometry.attributes.position, M = inv.clone().multiply(q.matrixWorld); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(M); if (v.x * d < 0.5 || Math.abs(v.z) < 0.25) continue; const a = S[v.z < 0 ? 0 : 1]; a[0] += v.x; a[1] += v.y; a[2] += v.z; a[3]++; } }); for (const a of S) if (a[3]) o.push([a[0] / a[3], a[1] / a[3], a[2] / a[3], d]); }
+    return SVETLA[c.name] = o;
+  }
+  function ziara(c) {
+    const S = stredy(c), n = S.length, g = new THREE.BufferGeometry(), P = [], R = [], D = [], F = [], I = [];
+    S.forEach((q, k) => { for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { P.push(q[0], q[1], q[2]); R.push(a, b); D.push(q[3], 0, 0); F.push(...(q[3] > 0 ? [1, 0.93, 0.78, 1] : [1, 0.05, 0.03, 0])); } I.push(k * 4, k * 4 + 1, k * 4 + 2, k * 4, k * 4 + 2, k * 4 + 3); });
+    for (const [k, a, z] of [['position', P, 3], ['roh', R, 2], ['smer', D, 3], ['farba', F, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, z)); g.setIndex(I); g.boundingSphere = new THREE.Sphere(new V3(0, 0.8, 0), 3.2);
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial(Object.assign({ uniforms: { uN: { value: 0 }, uB: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }, HALO))); m.renderOrder = 4; m.visible = false; c.root.add(m); return m;
+  }
+  // kužeľ svetlometov hráča: 28 m pred auto, kopíruje cestu
+  const KU = 7, KV = 11, kuP = new Float32Array(KU * KV * 3), kuG = new THREE.BufferGeometry(); { const uv = [], ix = []; for (let j = 0; j < KV; j++) for (let i = 0; i < KU; i++) { uv.push(i / (KU - 1), j / (KV - 1)); if (i < KU - 1 && j < KV - 1) { const a = j * KU + i; ix.push(a, a + KU, a + 1, a + 1, a + KU, a + KU + 1); } } kuG.setAttribute('position', new THREE.BufferAttribute(kuP, 3)); kuG.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); kuG.setIndex(ix); }
+  const kuM = new THREE.Mesh(kuG, new THREE.ShaderMaterial({ uniforms: { uN: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8, vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float uN; varying vec2 vU; void main(){ float p = vU.x * 2.0 - 1.0, s = clamp(1.0 - p * p, 0.0, 1.0), v = vU.y; gl_FragColor = vec4(vec3(0.55, 0.50, 0.40) * s * s * smoothstep(0.0, 0.12, v) * (1.0 - v) * (1.0 - v) * uN, 1.0); }' })); kuM.frustumCulled = false; kuM.renderOrder = 2; kuM.visible = false;
+  function kuzel(n) {
+    kuM.visible = n > 0.05; if (!kuM.visible) return; kuM.material.uniforms.uN.value = n; const fx = Math.cos(ST.h), fz = -Math.sin(ST.h); let y = ST.y;
+    for (let j = 0; j < KV; j++) { const v = j / (KV - 1), al = 2.2 + 28 * v, h = surf(ST.x + fx * al, ST.z + fz * al, y).h; if (h === h && Math.abs(h - y) < 1.5) y = h; for (let i = 0; i < KU; i++) { const sd = (i / (KU - 1) * 2 - 1) * (1.1 + 4.4 * v), q = (j * KU + i) * 3; kuP[q] = ST.x + fx * al - fz * sd; kuP[q + 1] = y + 0.14; kuP[q + 2] = ST.z + fz * al + fx * sd; } }
+    kuG.attributes.position.needsUpdate = true;
+  }
+  function svetla(c, n, brzda) { c.zi.visible = n > 0.05; c.zi.material.uniforms.uN.value = n; c.zi.material.uniforms.uB.value = brzda ? 1.4 : 0; if (c.head) { if (c.h0 === undefined) c.h0 = c.head.emissiveIntensity; c.head.emissiveIntensity = c.h0 + 1.1 * n; } }
+
   function addShadow(c) {   // mäkký tieň pod autom + svetlomety na ceste
     const g = new THREE.PlaneGeometry(c.L + 1.1, c.W + 0.9); g.rotateX(-Math.PI / 2); c.blob = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: blobT, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })); c.blob.position.y = 0.06; c.blob.renderOrder = 1; c.root.add(c.blob);
-    const l = new THREE.PlaneGeometry(26, 15); l.rotateX(-Math.PI / 2); l.translate(13 + c.L / 2 - 0.2, 0, 0); c.beam = new THREE.Mesh(l, new THREE.MeshBasicMaterial({ map: beamT, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })); c.beam.position.y = 0.16; c.beam.renderOrder = 2; c.beam.visible = false; c.root.add(c.beam); c.root.traverse(o => { if (o.isMesh) { o.userData.rlOwn = true; o.castShadow = false; o.receiveShadow = o !== c.blob && o !== c.beam && !o.material.transparent; } }); return c;
+    const l = new THREE.PlaneGeometry(26, 15); l.rotateX(-Math.PI / 2); l.translate(13 + c.L / 2 - 0.2, 0, 0); c.beam = new THREE.Mesh(l, new THREE.MeshBasicMaterial({ map: beamT, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 })); c.beam.position.y = 0.16; c.beam.renderOrder = 2; c.beam.visible = false; c.root.add(c.beam); c.zi = ziara(c); c.root.traverse(o => { if (o.isMesh) { o.userData.rlOwn = true; o.castShadow = false; o.receiveShadow = o !== c.blob && o !== c.beam && !o.material.transparent; } }); return c;
   }
   const night = () => typeof window.__nightOverride === 'number' ? window.__nightOverride : clamp(1 - (X.sun.intensity - 0.05) / 0.9, 0, 1);
   let lastN = -1;
-  function lights(list) { const n = night(); if (Math.abs(n - lastN) > 0.01) { lastN = n; MATS.forEach(m => { if (m.userData.e0 === undefined) m.userData.e0 = m.envMapIntensity; m.envMapIntensity = m.userData.e0 * (1 - 0.86 * n); }); } list.forEach(c => { c.beam.visible = n > 0.15; c.beam.material.opacity = 0.5 * n; }); }
+  function lights(list) { const n = night(); if (Math.abs(n - lastN) > 0.01) { lastN = n; MATS.forEach(m => { if (m.userData.e0 === undefined) m.userData.e0 = m.envMapIntensity; m.envMapIntensity = m.userData.e0 * (1 - 0.86 * n); }); } list.forEach(c => { c.beam.visible = false; svetla(c, n, ST.brk); }); kuzel(n); }
 
   // ============================================================= FYZIKA AUTA HRÁČA
   const ST = Object.assign(CAR, { vx: 0, vz: 0, w: 0, vy: 0, air: false, surfK: 1, slip: 0, thr: 0, brk: false, hb: false, wh: [0, 0, 0, 0], sp: 0, bp: 0, br: 0, bpv: 0, brv: 0, ax: 0, ay: 0, cam: 0, hitT: 0, lock: false });
@@ -270,7 +298,7 @@ window.__hraInit = function (X) {
   function pose(c, x, y, z, h, pit, rol, st, spin, H, bp, br, brake) {
     c.root.position.set(x, y, z); c.root.rotation.set(rol, h, pit); c.body.rotation.set(br, 0, bp);
     for (const w of c.wheels) { w.o.rotation.set(0, w.front ? st : 0, -spin); if (H) { const pl = y + Math.sin(pit) * w.x - Math.sin(rol) * w.z; w.o.position.y = w.y0 + clamp(H[w.i] - pl, -0.07, 0.09); } }
-    for (const w of c.pads) { w.o.rotation.y = w.front ? st : 0; if (H) w.o.position.y = w.y0; } if (c.brake) c.brake.emissiveIntensity = brake ? 2.2 : 0.3 + 0.4 * lastN;
+    for (const w of c.pads) { w.o.rotation.y = w.front ? st : 0; if (H) w.o.position.y = w.y0; } if (c.brake) c.brake.emissiveIntensity = brake ? 2.2 + 1.2 * Math.max(0, lastN) : 0.3 + 0.9 * Math.max(0, lastN);
   }
 
   // ============================================================= EFEKTY: stopy pneumatík, dym
@@ -336,7 +364,7 @@ window.__hraInit = function (X) {
       const p = pt(T, a.s, a.l), far = Math.hypot(p.x - ST.x, p.z - ST.z); a.x = p.x; a.z = p.z; const th = Math.atan2(-p.dz, p.dx) - Math.atan2(clamp(tl - a.l, -1, 1) * Math.min(2.4, a.v * 0.2), Math.max(6, a.v)) , dh = wrapA(th - a.h); a.h += far > 600 ? dh : dh * Math.min(1, dt * 9);
       a.c.root.visible = far < 900; if (!a.c.root.visible) { a.y = NaN; continue; }
       const c = Math.cos(a.h), s = -Math.sin(a.h), hy = f => { const x = p.x + c * f, z = p.z + s * f; return a.y === a.y && !T.top[p.i] ? surf(x, z, a.y).h : trkY(T, p.i, x, z); }, h1 = hy(LA), h2 = hy(-LB); if (h1 === h1 && h2 === h2) { const y = (h1 + h2) / 2; a.y = a.y === a.y && Math.abs(y - a.y) < 2 ? lerp(a.y, y, Math.min(1, dt * 16)) : y; a.pit += (clamp(Math.atan2(h1 - h2, WB), -0.5, 0.5) - a.pit) * Math.min(1, dt * 12); }
-      a.sp += a.v / a.c.R * dt; pose(a.c, a.x, a.y, a.z, a.h, a.pit, 0, clamp(dh * 2.5, -0.4, 0.4), a.sp, null, 0, 0, tv < a.v - 1); a.c.beam.visible = lastN > 0.15 && far < 250; a.c.beam.material.opacity = 0.35 * lastN;
+      a.sp += a.v / a.c.R * dt; pose(a.c, a.x, a.y, a.z, a.h, a.pit, 0, clamp(dh * 2.5, -0.4, 0.4), a.sp, null, 0, 0, tv < a.v - 1); a.c.beam.visible = lastN > 0.15 && far < 250; a.c.beam.material.opacity = 0.35 * lastN; svetla(a.c, far < 400 ? Math.max(0, lastN) : 0, tv < a.v - 1);
       // kontakt so súperom
       if (far < 5.5 && Math.abs(a.y - ST.y) < 2) { const r = 0.98, C = Math.cos(ST.h), S = -Math.sin(ST.h); for (const f of [-1.2, 0, 1.2]) for (const g of [-1.2, 0, 1.2]) { const cx = ST.x + C * f, cz = ST.z + S * f, ox = a.x + c * g, oz = a.z + s * g, d = Math.hypot(cx - ox, cz - oz); if (d >= 2 * r || d < 1e-4) continue; const nx = (cx - ox) / d, nz = (cz - oz) / d, avx = c * a.v, avz = s * a.v; ST.x += nx * (2 * r - d) * 0.6; ST.z += nz * (2 * r - d) * 0.6; ST.vx -= avx; ST.vz -= avz; const w0 = ST.w, hit = impulse(nx, nz, ox + nx * r, oz + nz * r, 0.05, 0.05) * 0.5; ST.w = w0 + clamp(ST.w - w0, -0.12, 0.12); ST.vx += avx; ST.vz += avz; a.pushV += clamp(-(nx * -p.dz + nz * p.dx) * (0.6 + hit * 0.5), -3, 3); a.v = Math.max(0, a.v - hit * 0.35 * (nx * c + nz * s < 0 ? 1 : -0.6)); if (hit > 1) { snd.thud(hit); ST.shake = Math.min(0.5, hit / 14); } } }
     }
@@ -471,13 +499,13 @@ body.auto .panel{display:none}body.auto #badge{z-index:6}
   async function swapCar() { const c = await getCar(); if (CAR.on && CAR.m !== c) { scene.remove(CAR.m.root); scene.add(c.root); } CAR.m = c; lastN = -1; return c; }
   async function enter(at) {
     if (busy) return false; busy = true; $('btnCar').textContent = 'Načítavam auto…'; try { await Promise.all([swapCar(), loadObst()]); } finally { busy = false; $('btnCar').textContent = 'Jazdiť autom'; }
-    if (!X.enterWalk(at.x, at.z)) return false; CAR.on = true; X.view.yaw = 0; X.view.pitch = -0.2; X.clearKeys(); CAR.btn = {}; document.body.classList.add('auto'); document.body.classList.toggle('dotyk', X.touch()); $('badge').textContent = X.touch() ? '✕ koniec jazdy' : 'Esc = koniec jazdy'; scene.add(CAR.m.root, skM); SMK.forEach(p => scene.add(p.s)); saved = { fov: camera.fov, ratio: renderer.getPixelRatio(), detail: X.detail() }; if (document.activeElement) document.activeElement.blur(); near.x = 1e9; skA.fill(0); skG.attributes.a.needsUpdate = true; slowT = slowN = 0; $('btnCar').textContent = 'Vystúpiť z auta'; return true;
+    if (!X.enterWalk(at.x, at.z)) return false; CAR.on = true; X.view.yaw = 0; X.view.pitch = -0.2; X.clearKeys(); CAR.btn = {}; document.body.classList.add('auto'); document.body.classList.toggle('dotyk', X.touch()); $('badge').textContent = X.touch() ? '✕ koniec jazdy' : 'Esc = koniec jazdy'; scene.add(CAR.m.root, skM, kuM); SMK.forEach(p => scene.add(p.s)); saved = { fov: camera.fov, ratio: renderer.getPixelRatio(), detail: X.detail() }; if (document.activeElement) document.activeElement.blur(); near.x = 1e9; skA.fill(0); skG.attributes.a.needsUpdate = true; slowT = slowN = 0; $('btnCar').textContent = 'Vystúpiť z auta'; return true;
   }
   async function free(at) {
     ++runId; hud.res(false); hud.menu(false); snd.init(); if (CAR.on) { clearRace(); await swapCar(); CAR.frozen = false; return; } clearRace();
     const p = at || X.where(), s = X.snap(p.x, p.z, p.h); if (!await enter(s)) return; place(s.x, s.z, s.h, heightAt(s.x, s.z), true); CAR.frozen = true; frame(0); X.refresh(); await waitReady(s.x, s.z, 'Načítavam okolie…'); if (!CAR.on) return; place(s.x, s.z, s.h, heightAt(s.x, s.z), true); CAR.frozen = false; hud.msg('', '', 0.01);
   }
-  CAR.exit = () => { if (!CAR.on) return; ++runId; CAR.on = false; clearRace(); restoreSigns(); hud.menu(false); hud.res(false); CAR.btn = {}; document.body.classList.remove('auto'); for (const b of $('carUi').querySelectorAll('button')) b.classList.remove('on'); scene.remove(CAR.m.root, skM); SMK.forEach(p => { p.s.visible = false; scene.remove(p.s); }); GR.clear(); snd.off(); renderer.shadowMap.autoUpdate = true; sh.x = 1e9; if (saved) { camera.fov = saved.fov; camera.updateProjectionMatrix(); renderer.setPixelRatio(saved.ratio); X.setDetail(saved.detail); saved = null; X.resize(); } camera.rotation.order = 'XYZ'; $('btnCar').textContent = 'Jazdiť autom'; };
+  CAR.exit = () => { if (!CAR.on) return; ++runId; CAR.on = false; clearRace(); restoreSigns(); hud.menu(false); hud.res(false); CAR.btn = {}; document.body.classList.remove('auto'); for (const b of $('carUi').querySelectorAll('button')) b.classList.remove('on'); scene.remove(CAR.m.root, skM, kuM); SMK.forEach(p => { p.s.visible = false; scene.remove(p.s); }); GR.clear(); snd.off(); renderer.shadowMap.autoUpdate = true; sh.x = 1e9; if (saved) { camera.fov = saved.fov; camera.updateProjectionMatrix(); renderer.setPixelRatio(saved.ratio); X.setDetail(saved.detail); saved = null; X.resize(); } camera.rotation.order = 'XYZ'; $('btnCar').textContent = 'Jazdiť autom'; };
   function frame(dt) {
     pose(CAR.m, ST.x, ST.y, ST.z, ST.h, ST.pit, ST.rol, ST.st, ST.sp, ST.wh[0] ? ST.wh : null, ST.bp, ST.br, ST.brk); CAR.m.blob.visible = !ST.air; cam(Math.max(dt, 1e-3)); lights([CAR.m]);
   }
@@ -486,11 +514,11 @@ body.auto .panel{display:none}body.auto #badge{z-index:6}
     const M = renderer.shadowMap; if (!M.enabled) return; M.autoUpdate = false; const n = performance.now();
     if (Math.hypot(ST.x - sh.x, ST.z - sh.z) > 40 || n - sh.t > 6000) { sh.x = ST.x; sh.z = ST.z; sh.t = n; X.target.set(ST.x + ST.vx * 1.5, ST.y, ST.z + ST.vz * 1.5); M.needsUpdate = true; }
   }
-  CAR.step = dtR => { shadows();
+  CAR.step = dtR => { shadows(); CAR.rychlo = Math.abs(ST.v) > 6 || RACE.st === 'cd' ? 2.5 : Math.max(0, (CAR.rychlo || 0) - Math.min(dtR, 0.1));
     if (PAUSE || CAR.frozen) { frame(dtR); hud.tick(); snd.tick(dtR); return; } if (gridsT++ % 3 === 0) syncGrids(false);
     const dt = Math.min(dtR, 0.25); if (dt > 0) { const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n; for (let i = 0; i < n; i++) { input(h); phys(h); } if (RACE.on) stepRace(dt); stepSigns(dt); skid(); smoke(dt); }
     if (!(ST.x === ST.x && ST.y === ST.y && ST.vx === ST.vx)) resetCar(); frame(dt); hud.tick(); snd.tick(dt);
-    slowT += dtR; slowN++; if (slowT > 3) { const ms = slowT / slowN * 1000; slowT = slowN = 0; if (ms > 42 && X.detail() > 0.45) X.setDetail(Math.max(0.45, X.detail() * 0.85)); if (ms > 42 && renderer.getPixelRatio() > 0.8) { renderer.setPixelRatio(Math.max(0.8, renderer.getPixelRatio() * 0.85)); X.resize(); } }   // pomalý počítač: menší dosah detailov
+    if (RACE.on && RACE.st === 'cd') slowT = slowN = 0; slowT += dtR; slowN++; if (slowT > 3) { const ms = slowT / slowN * 1000; slowT = slowN = 0; const d0 = ms > 42 ? 0.45 : 0.6; if (ms > 23 && X.detail() > d0) X.setDetail(Math.max(d0, X.detail() * 0.85)); else if (ms > 36 && renderer.getPixelRatio() > 0.8) { renderer.setPixelRatio(Math.max(0.8, renderer.getPixelRatio() * 0.85)); X.resize(); } }   // pomalý počítač: menší dosah detailov
   };
   $('btnCar').addEventListener('click', () => { if (CAR.on) X.exitWalk(); else free().catch(fail); });
   $('btnRace').addEventListener('click', () => hud.menu(true));
