@@ -153,7 +153,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261219a';
+  const GLB_VER = '20261224a';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const RY = window.RYCHLOST, novaSnimka = RY.zorad(renderer, camera);
   const texCache = new Map();
@@ -745,8 +745,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   // ------------------------------------------------------------- autobusy MHD podľa cestovného poriadku (mhd.json z PDF eurobus + trasy OSM)
   const BUS = { data: null, on: true, act: new Map(), free: {}, routes: {}, speed: 1, t0: Date.now(), p0: performance.now() };
+  // premáva spoj v daný deň? (deň v týždni, sviatky, poznámky z CP)
+  function premava(tr, now) {
+    const d = BUS.data, dow = now.getDay(), y = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate(), code = (dow === 0 || (d.hol && d.hol.includes(y))) ? 'N' : dow === 6 ? 'S' : 'P', inR = rr => rr && rr.some(r => y >= r[0] && y <= r[1]);
+    return !(tr.d && !tr.d.includes(code)) && !(tr.x && ((tr.x['+'] && !inR(tr.x['+'])) || inR(tr.x['-'])));
+  }
   const LCOL = { 1: 0xd62828, 2: 0x1f6fd1, 3: 0x2a9d3a, 4: 0xe08a00, 5: 0x7b3fb0, 7: 0x0097a7, 8: 0xc2185b, 9: 0x5d4037, 10: 0x455a64, 11: 0x9e9d24, 12: 0x3949ab, 14: 0xf4511e, 15: 0x00897b };
-  fetch('mhd.json?v=20261220c').then(r => r.ok ? r.json() : null).then(d => {
+  fetch('mhd.json?v=20261224').then(r => r.ok ? r.json() : null).then(d => {
     if (!d) return; BUS.data = d;
     for (const id in d.routes) {   // trasa: body (x, z) + kumulatívna dĺžka
       const c = d.routes[id], n = c.length / 2, P = new Float32Array(n * 2), S = new Float32Array(n);
@@ -1395,9 +1400,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   function updateBuses() {
     const d = BUS.data; let used = 0; const seen = new Set();
     if (d && BUS.on && (showRoad || walk)) {
-      const now = busClock(), dow = now.getDay(), ymdN = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
-      const code = (dow === 0 || (d.hol && d.hol.includes(ymdN))) ? 'N' : dow === 6 ? 'S' : 'P';   // sviatok = ako nedeľa
-      const inR = (rr, v) => rr && rr.some(r => v >= r[0] && v <= r[1]);
+      const now = busClock(), den = now.toDateString(); if (BUS.den !== den) { BUS.den = den; BUS.prem = d.trips.map(tr => premava(tr, now)); }
       const m = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 + now.getMilliseconds() / 60000;
       const dt = Math.max(0, Math.min(1, m - (BUS.lm === undefined ? m : BUS.lm))); BUS.lm = m;
       const dl = BUS.dl || (BUS.dl = new Map()), hasSem = SM.list && SM.list.length && SM.plan;
@@ -1405,8 +1408,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       const act = [];                                         // 1. poloha každého spoja (zadok v metroch po trase)
       for (let k = 0; k < d.trips.length; k++) {
         const tr = d.trips[k];
-        if (tr.d && !tr.d.includes(code)) continue;
-        if (tr.x && ((tr.x['+'] && !inR(tr.x['+'], ymdN)) || inR(tr.x['-'], ymdN))) continue;   // poznámky z CP (prázdniny, 24.12. ...)
+        if (!BUS.prem[k]) continue;                           // deň v týždni, sviatky a poznámky z CP
         let D = dl.get(k) || 0;
         let s = tripPos(tr, m - D); if (s === null) { s = tripPos(tr, m + 1440 - D); if (s === null) { dl.delete(k); tr._ls = undefined; continue; } }
         const r = BUS.routes[tr.r]; if (!r) continue;
@@ -1416,6 +1418,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
             const st = o.s - BUSL;                            // poloha zadku, keď je čelo na stopčiare
             if (prev <= st + 0.3 && s > st && !busGreen(o)) { s = st; held = true; break; }
           }
+          if (s < prev && prev - s < 10) s = prev;          // nerovnomerné snímky: autobus nikdy necúva
           D = held ? D + dt : Math.max(0, D - dt * 0.15);
           if (D > 0) dl.set(k, D); else dl.delete(k);
         }
@@ -2108,7 +2111,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     setInterval(() => { SM.g.children.forEach(g => { const s = SM.list[g.userData.i]; if (!s) return; const h = heightAt(s.x, -s.y); if (h === h) g.position.y = h + 0.12; }); const s = SM.list[SM.sel]; if (s) { const h = heightAt(s.x, -s.y); if (h === h) SM.arrow.position.y = h + 0.4; } }, 2000);   // dorovnanie výšky po načítaní detailného terénu
     smRender();
   }
-  let last = performance.now();
+  let last = performance.now(), INFO = null;
   function loop(now) {
     requestAnimationFrame(loop); const dtR = Math.min(0.5, Math.max(0, (now - last) / 1000)), dt = Math.min(0.05, dtR); last = now;
     if (CAR.on) CAR.step(dtR);
@@ -2119,7 +2122,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (f || s) { const nx = camera.position.x + (-Math.sin(yaw) * f + Math.cos(yaw) * s) * sp, nz = camera.position.z + (-Math.cos(yaw) * f - Math.sin(yaw) * s) * sp, h = heightAt(nx, nz); if (h === h && PJ.step(camera.position.x, camera.position.z, camera.position.y - EYE, nx, nz)) { camera.position.x = nx; camera.position.z = nz; } }
       const fy = camera.position.y - EYE, wy = window.__hra && showRoad ? window.__hra.walkY(camera.position.x, camera.position.z, fy) : NaN, gy = wy === wy ? wy : groundAt(camera.position.x, camera.position.z, fy); if (gy === gy) camera.position.y += ((gy + EYE) - camera.position.y) * Math.min(1, dt * 12);
     } else { stepAnim(now); stepInertia(dt); controls.update(); updateHud(now); }
-    updateNight(dt); update(now); RY.obnov(tiles, camera.position, now); updateBuses(); updateSigns(now);
+    updateNight(dt); update(now); RY.obnov(tiles, camera.position, now); updateBuses(); if (INFO) INFO.krok(); updateSigns(now);
     novaSnimka();
     if (window.__beforeRender) window.__beforeRender(dt, now);   // ?realita: obloha, počasie, render do textúry
     renderer.render(scene, camera);
@@ -2135,10 +2138,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       // štart: centrum mesta (dlaždica 3_6)
       // posledná poloha kamery (uložená v prehliadači); ak nie je, štart v centre mesta
       let SAVED = null; try { SAVED = JSON.parse(localStorage.getItem('pohlad') || 'null'); } catch (e) { }
-      if (SAVED && SAVED.t && SAVED.p && SAVED.t.every(isFinite) && SAVED.p.every(isFinite)) { controls.target.set(...SAVED.t); camera.position.set(...SAVED.p); controls.update(); }
+      if (SAVED && SAVED.t && SAVED.p && SAVED.t.every(isFinite) && SAVED.p.every(isFinite)) { controls.target.set(...SAVED.t); camera.position.set(...SAVED.p); controls.update(); window.__pohladDany = true; }
       else flyTo(821, -1709, 1400);
       setInterval(() => { if (walk) return; try { localStorage.setItem('pohlad', JSON.stringify({ t: controls.target.toArray(), p: camera.position.toArray() })); } catch (e) { } }, 1500);   // ukladá polohu každých 1,5 s
       window.__app = { makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
+      if (window.__infoInit) INFO = window.__infoInit({
+        $, scene, camera, tiles, heightAt, target: controls.target, BUS, MLOAD, canvas, CAR, LCOL, EYE, busClock, premava, tripEcv, camState, setCam, stop: stopMotion, anim: a => { anim = a; }, enterWalk, exitWalk, look: applyLook, walk: () => walk, touch: () => TOUCH,
+        view: { get yaw() { return yaw; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }
+      });
       if (window.__hraInit) window.__hraInit({
         $, scene, camera, renderer, tiles, heightAt, sun, target: controls.target, CAR, BUS, DZ, SM, MLOAD, loadGLB, rectDist, resize, enterWalk, exitWalk, snap: carSnap, keys: () => keys, clearKeys: () => { keys = {}; }, drag: () => drag, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }, detail: () => detail, setDetail: v => { detail = v; }, refresh: () => { lastUpd = 0; DZ.last = 0; },

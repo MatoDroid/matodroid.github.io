@@ -102,7 +102,8 @@
     // pohľad na centrum (Radničné námestie) šikmo, ako z dronu
     const CEN = A.center || CENTER, CAM = A.startCam || [-210, 85, 190];
     const h0 = A.heightAt(CEN[0], CEN[1]), gy = h0 === h0 ? h0 : 450;
-    controls.target.set(CEN[0], gy, CEN[1]); camera.position.set(CEN[0] + CAM[0], gy + CAM[1], CEN[1] + CAM[2]); controls.update();
+    if (!window.__pohladDany) controls.target.set(CEN[0], gy, CEN[1]), camera.position.set(CEN[0] + CAM[0], gy + CAM[1], CEN[1] + CAM[2]);
+    controls.update();
 
     // tiene
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
