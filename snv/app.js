@@ -153,7 +153,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261224a';
+  const GLB_VER = '20261225a';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const RY = window.RYCHLOST, novaSnimka = RY.zorad(renderer, camera);
   const texCache = new Map();
@@ -2111,6 +2111,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     setInterval(() => { SM.g.children.forEach(g => { const s = SM.list[g.userData.i]; if (!s) return; const h = heightAt(s.x, -s.y); if (h === h) g.position.y = h + 0.12; }); const s = SM.list[SM.sel]; if (s) { const h = heightAt(s.x, -s.y); if (h === h) SM.arrow.position.y = h + 0.4; } }, 2000);   // dorovnanie výšky po načítaní detailného terénu
     smRender();
   }
+  // predná rovina podľa výšky nad terénom: z výšky je hĺbka presnejšia, cesty a nálepky neblikajú (najmä na mobile)
+  function hlbka() {
+    const h = heightAt(camera.position.x, camera.position.z), n = h === h ? Math.max(0.5, Math.min(60, (camera.position.y - h) * 0.04)) : 0.5;
+    if (n < camera.near * 0.85 || n > camera.near * 1.2 || (n === 0.5 && camera.near !== 0.5)) { camera.near = n; camera.updateProjectionMatrix(); }
+  }
   let last = performance.now(), INFO = null;
   function loop(now) {
     requestAnimationFrame(loop); const dtR = Math.min(0.5, Math.max(0, (now - last) / 1000)), dt = Math.min(0.05, dtR); last = now;
@@ -2125,7 +2130,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     updateNight(dt); update(now); RY.obnov(tiles, camera.position, now); updateBuses(); if (INFO) INFO.krok(); updateSigns(now);
     novaSnimka();
     if (window.__beforeRender) window.__beforeRender(dt, now);   // ?realita: obloha, počasie, render do textúry
-    renderer.render(scene, camera);
+    hlbka(); renderer.render(scene, camera);
     window.__renderNow = () => renderer.render(scene, camera);
     if (window.__afterRender) window.__afterRender();   // editor: lupa čerpá z práve vykresleného plátna
   }

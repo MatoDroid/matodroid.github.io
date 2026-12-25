@@ -231,7 +231,8 @@
     let post = null;
     if (GL2) {
       const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-      const rtS = new THREE.WebGLMultisampleRenderTarget(4, 4, opt); rtS.samples = A.low ? 2 : 4;
+      // so stencilom = 24-bitová hĺbka; bez neho len 16 bitov a na mobile terén prekrýval cesty
+      const rtS = new THREE.WebGLMultisampleRenderTarget(4, 4, Object.assign({ stencilBuffer: true }, opt)); rtS.samples = A.low ? 2 : 4;
       const rtA = new THREE.WebGLRenderTarget(4, 4, opt), rtB = new THREE.WebGLRenderTarget(4, 4, opt);
       const qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), qs = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); qs.add(quad);
       const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
