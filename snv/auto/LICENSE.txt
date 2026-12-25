@@ -1,4 +1,2 @@
-"(PSX Style) Dacia Jogger (2024)" by Modelerf
-https://sketchfab.com/3d-models/psx-style-dacia-jogger-2024-ffa6c9c5994540a09488506ea3bfa900
-License: CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/)
-Changes: recolored to Terracotta Brown, licence plates blanked, converted for the SNV web map.
+Model Dacia Jogger vytvorený zo snímok 360° prehliadky konfigurátora dacia.sk (projekt SNV-AndroidAuto, tools/car/jogger360).
+Textúry pochádzajú z týchto snímok – © Dacia/Renault, len na osobné použitie. EČV nahradená nápisom JOGGER.

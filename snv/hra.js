@@ -105,7 +105,7 @@ window.__hraInit = function (X) {
   function cells(M, x, z, r, f) { for (let i = Math.floor((x - r) / PC); i <= Math.floor((x + r) / PC); i++) for (let j = Math.floor((z - r) / PC); j <= Math.floor((z + r) / PC); j++) { const a = M.get(hk(i, j)); if (a) a.forEach(f); } }
 
   // ============================================================= MODEL AUTA
-  const TL = new THREE.TextureLoader(), tex = (u, f) => new Promise((ok, no) => TL.load('auto/' + u + '?v=2', t => { if (f) f(t); ok(t); }, undefined, no));
+  const TL = new THREE.TextureLoader(), tex = (u, f) => new Promise((ok, no) => TL.load('auto/' + (u.includes('?') ? u : u + '?v=2'), t => { if (f) f(t); ok(t); }, undefined, no));
   let ENV = null; const MATS = new Set();
   function envMap() {   // odrazy na laku a sklách: obloha, horizont s domami, cesta
     if (ENV) return ENV; const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 512);
@@ -161,16 +161,20 @@ window.__hraInit = function (X) {
     body.add(m); root.add(body); root.rotation.order = 'YZX';
     return { root, body, wheels, pads, brake: M.Brakelight, head: M.Headlight, R: 0.384, L: 4.36, W: 1.98, name: 'Koncept', P: { amax: 9.8, pow: 330, vmax: 62, mu: 1.32 }, setColor: c => M['Paint 1 Carmine'].color.setHex(c) };
   }
-  async function makeDacia() {   // Dacia Jogger z projektu Android Auto (praca/66_auto_web.py), bez EČV
-    const r = await fetch('auto/jogger.bin?v=1'); if (!r.ok) throw new Error('jogger.bin'); const b = await r.arrayBuffer(), dv = new DataView(b), n = dv.getInt32(0, true), body = new THREE.Group(), root = new THREE.Group(), T = {}, P = []; let o = 4;
-    const env = envMap(), T3 = i => T[i] || (T[i] = tex(`t${i}.jpg`, t => { t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; }));
-    for (let k = 0; k < n; k++) {
-      const ti = dv.getInt32(o, true), lit = dv.getInt32(o + 4, true), nv = dv.getInt32(o + 8, true), ni = dv.getInt32(o + 12, true); o += 16;
-      const F = c => { const a = new Float32Array(b, o, nv * c); o += nv * c * 4; return new THREE.BufferAttribute(a, c); }, g = new THREE.BufferGeometry(); g.setAttribute('position', F(3)); g.setAttribute('normal', F(3)); g.setAttribute('uv', F(2)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(b, o, ni), 1)); o += ni * 4;
-      P.push(T3(ti).then(t => { const mt = lit ? new THREE.MeshStandardMaterial({ map: t, roughness: 0.35, metalness: 0.15, envMap: env, envMapIntensity: 0.55, side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }); if (lit) MATS.add(mt); const m = new THREE.Mesh(g, mt); m.castShadow = !!lit; body.add(m); }));
+  async function makeDacia() {   // Dacia Jogger z 360° prehliadky (praca/84_jogger360.py), namiesto EČV nápis JOGGER; kolesá sú samostatné
+    const [b, t] = await Promise.all([fetch('auto/jogger.bin?v=4').then(r => { if (!r.ok) throw new Error('jogger.bin'); return r.arrayBuffer(); }), tex('t0.jpg?v=3', t => { t.flipY = false; t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; })]);
+    const dv = new DataView(b), body = new THREE.Group(), root = new THREE.Group(), wheels = [], env = envMap(), Std = o => { const m = new THREE.MeshStandardMaterial(Object.assign({ map: t, envMap: env, side: THREE.DoubleSide }, o)); MATS.add(m); return m; };
+    const lak = Std({ roughness: 0.32, metalness: 0.15, envMapIntensity: 0.55 }), guma = Std({ roughness: 0.6, metalness: 0.2, envMapIntensity: 0.5 }), zad = Std({ roughness: 0.3, envMapIntensity: 0.4, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.3 }), pred = Std({ roughness: 0.2, envMapIntensity: 0.6, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.9 });
+    let o = 4;
+    for (let k = dv.getInt32(0, true); k--;) {
+      const nv = dv.getInt32(o, true), ni = dv.getInt32(o + 4, true), druh = dv.getInt32(o + 8, true), kolo = druh === 1, c = [16, 20, 24].map(q => dv.getFloat32(o + q, true)); o += 28; const g = new THREE.BufferGeometry();
+      const F = (T, n, per) => { const a = new T(b, o, n * per); o += a.byteLength; return new THREE.BufferAttribute(a, per, true); };
+      g.setAttribute('position', F(Int16Array, nv, 4)); g.setAttribute('normal', F(Int8Array, nv, 4)); g.setAttribute('uv', F(Uint16Array, nv, 2)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b, o, ni), 1)); o += Math.ceil(ni / 2) * 4;
+      g.boundingSphere = new THREE.Sphere(new V3(), 1); const m = new THREE.Mesh(g, [lak, guma, zad, pred][druh]); m.scale.setScalar(4); m.position.set(...c); m.castShadow = true;
+      if (kolo) { const w = new THREE.Group(); w.rotation.order = 'YXZ'; m.position.set(0, 0, 0); w.add(m); w.position.set(...c); root.add(w); wheels.push({ o: w, front: c[0] > 0, x: c[0], z: c[2], y0: c[1], i: (c[0] > 0 ? 0 : 2) + (c[2] < 0 ? 0 : 1) }); } else body.add(m);
     }
-    await Promise.all(P); root.add(body); root.rotation.order = 'YZX';
-    return { root, body, wheels: [], pads: [], R: 0.33, L: 4.55, W: 1.9, name: 'Dacia', P: { amax: 6, pow: 135, vmax: 50, mu: 1.2 }, setColor() { } };
+    root.add(body); root.rotation.order = 'YZX';
+    return { root, body, wheels, pads: [], brake: zad, head: pred, R: 0.325, L: 4.55, W: 1.9, name: 'Dacia', P: { amax: 6, pow: 135, vmax: 50, mu: 1.2 }, setColor() { } };
   }
   function addShadow(c) {   // mäkký tieň pod autom + svetlomety na ceste
     const g = new THREE.PlaneGeometry(c.L + 1.1, c.W + 0.9); g.rotateX(-Math.PI / 2); c.blob = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: blobT, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 })); c.blob.position.y = 0.06; c.blob.renderOrder = 1; c.root.add(c.blob);
