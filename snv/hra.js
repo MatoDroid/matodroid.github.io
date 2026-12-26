@@ -251,6 +251,7 @@ window.__hraInit = function (X) {
       for (const p of near.pts) { const d = Math.hypot(cx() - p.x, cz() - p.z); if (d < r + p.r && ST.y - p.h < 1.6 && ST.y - p.h > -1.5) { const nx = (cx() - p.x) / (d || 1), nz = (cz() - p.z) / (d || 1); hit = Math.max(hit, bump(p.x + nx * p.r, p.z + nz * p.r, r, cx(), cz(), d - p.r, 0.22)); } }
       for (const q of near.fen) seg(cx(), cz(), r, q[0], q[1], q[2], q[3], (px, pz, d) => { const h = heightAt(px, pz); if (Math.abs(ST.y - h) > 1.3) return; const k = surf(px, pz, h + 0.2).k; if (k === 1 || k === 2) return; hit = Math.max(hit, bump(px, pz, r, cx(), cz(), d, 0.15)); });   // brána cez cestu neblokuje
       for (const [i, g] of near.signs) if (!g.userData.down && g.visible && Math.abs(ST.y - g.position.y) < 1.6 && Math.hypot(cx() - g.position.x, cz() - g.position.z) < r + 0.06) hitSign(i, g);
+      if (window.PREMAVKA && PREMAVKA.on) for (const b of PREMAVKA.auta) { if (Math.abs(b.x - cx()) > 6 || Math.abs(b.z - cz()) > 6 || Math.abs(b.y - ST.y) > 2) continue; const w = b.W / 2, q = b.L / 2 - w, C = Math.cos(b.h) * q, S = -Math.sin(b.h) * q; seg(cx(), cz(), r + w, b.x - C, b.z - S, b.x + C, b.z + S, (px, pz, d) => { const nx = (cx() - px) / (d || 1), nz = (cz() - pz) / (d || 1); hit = Math.max(hit, bump(px + nx * w, pz + nz * w, r, cx(), cz(), d - w, 0.2)); }); }
       if (BUS.on) for (const b of BUS.act.values()) { const p = b.position; if (Math.abs(p.x - cx()) > 16 || Math.abs(p.z - cz()) > 16 || Math.abs(p.y - ST.y) > 3) continue; const bx_ = Math.cos(b.rotation.y), bz_ = -Math.sin(b.rotation.y); seg(cx(), cz(), r + 1.27, p.x + bx_ * 1.27, p.z + bz_ * 1.27, p.x + bx_ * 10.7, p.z + bz_ * 10.7, (px, pz, d) => { const nx = (cx() - px) / (d || 1), nz = (cz() - pz) / (d || 1); hit = Math.max(hit, bump(px + nx * 1.27, pz + nz * 1.27, r, cx(), cz(), d - 1.27, 0.2)); }); }
     }
     if (hit > 1.2) { ST.hitT = Math.min(0.5, hit * 0.04); ST.shake = Math.min(1, hit / 14); snd.thud(hit); }
@@ -337,6 +338,7 @@ window.__hraInit = function (X) {
 
   // ============================================================= TRATE, SÚPERI, PRETEKY
   const RACE = { on: false, st: '', signs: 0, T: null, ai: [], t: 0 }; let TRACKS = null, PAUSE = false;
+  window.HRA = { preteky: () => RACE.on };      // počas pretekov sa mestská premávka skryje
   const loadTracks = () => TRACKS || (TRACKS = fetch('auto/trate.json?v=' + Date.now()).then(r => r.json()).then(a => a.map(prepT)).catch(e => { TRACKS = null; throw e; }));
   function prepT(t) {
     const n = t.n = t.p.length / 2, P = t.p, at = i => t.loop ? (i + n) % n : clamp(i, 0, n - 1); t.at = at; t.dx = new Float32Array(n); t.dz = new Float32Array(n); t.of = new Float32Array(n); t.R = new Float32Array(n); t.top = new Uint8Array(n); t.Y = new Float32Array(n).fill(NaN);

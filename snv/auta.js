@@ -120,7 +120,7 @@
     const mk = (g, m, n, tien) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);      // hneď na začiatku, inak ju grafika nepripojí (čierne autá)
       o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = tien; o.receiveShadow = true; o.name = 'auta'; o.userData.rlOwn = true; A.scene.add(o); return o; };
     const NB = 200, ND = 1500, I = ZA.map(z => [mk(z.blizko, z.mat, NB, true), mk(z.daleko, z.mat, ND, false)]);      // spoločné siete pre všetky dlaždice; tieň len blízkym, vzdialeným stačí tieň z fotky
-    KON.push(...I.flat());
+    KON.push(...I.flat()); Object.assign(window.AUTA, { ZA, mk });      // tvary pre jazdiace autá (premavka.js)
     const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), DV = new THREE.Vector3(), col = new THREE.Color(); let posl = null, smer = null;
     const poloz = t => { const Q = [];
       t.D.forEach((d, i) => { if ((Math.imul(i + 1, 1597334677) >>> 8) % 1000 >= PODIEL * 1000) return; const k = druh(d, i), T = TVAR[k], sm = (i * 2654435761 >>> 0) % 2 ? Math.PI : 0, a = d[2] + sm, cx = d[0], cz = -d[1], ux = Math.cos(a), uz = -Math.sin(a), h = (p, r) => A.heightAt(cx + ux * p - uz * r, cz + uz * p + ux * r), hf = h(1.4, 0), hb = h(-1.4, 0), hl = h(0, .8), hr = h(0, -.8), hs = (hf + hb + hl + hr) / 4;

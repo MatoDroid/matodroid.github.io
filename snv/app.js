@@ -278,16 +278,21 @@
     if (!t.zemU) { t.zemU = { cMask: { value: NIC }, cBox: { value: new THREE.Vector2(x0 - 0.5, z0 - 0.5) } }; TL.load(`tiles/${t.name}/zem.jpg?v=${DETAILY.zem[t.name]}`, m => { t.zemU.cMask.value = m; }); }
     return t.zemU;
   }
+  const ZEM_TEX = !/[?&]zem=foto/.test(location.search);   // ?zem=foto = pôvodné ortofoto; zblízka textúra namiesto ortofota, z fotky ostane len farebný odtieň okolia (bez zapečených tieňov a áut)
   const ZEMC_GLSL = `
 {
   vec2 cu = (vDXZ - cBox) / 1001.0; vec4 cm = texture2D(cMask, vec2(cu.x, 1.0 - cu.y));
-  float cf = 1.0 - smoothstep(30.0, 85.0, vZD);
+  float cf = 1.0 - smoothstep(30.0, 85.0, vZD), nam = 1.0;
 #ifdef ZEM_NAM
-  vec2 nu = (vDXZ - zBox.xy) * zBox.zw; if (zBox.z > 0.0 && nu.x > 0.0 && nu.y > 0.0 && nu.x < 1.0 && nu.y < 1.0) cf *= 1.0 - texture2D(zMask, vec2(nu.x, 1.0 - nu.y)).a;   // námestie má vlastnú, jemnejšiu masku
+  vec2 nu = (vDXZ - zBox.xy) * zBox.zw; if (zBox.z > 0.0 && nu.x > 0.0 && nu.y > 0.0 && nu.x < 1.0 && nu.y < 1.0) nam = 1.0 - texture2D(zMask, vec2(nu.x, 1.0 - nu.y)).a; cf *= nam;   // námestie má vlastnú, jemnejšiu masku
 #endif
-  if (cf > 0.0) {
+  if (${ZEM_TEX ? 'vZD < 170.0 && nam > 0.0' : 'cf > 0.0'}) {
     vec3 c1 = texture2D(zDet, vDXZ / 2.6).rgb, c2 = texture2D(zDet, vec2(vDXZ.y * 0.8 + vDXZ.x * 0.6, vDXZ.x * 0.8 - vDXZ.y * 0.6) / 7.1).rgb;
     float ct = clamp(cm.r + (c1.r - 0.5) * 1.6 * (1.0 - abs(cm.r * 2.0 - 1.0)), 0.0, 1.0), ch = cm.g * (1.0 - ct), cp = max(1.0 - ct - ch, 0.0) * step(0.02, cm.r + cm.g + cm.b);
+${ZEM_TEX ? `
+    float tf = nam * (1.0 - smoothstep(70.0, 170.0, vZD)) * step(0.02, cm.r + cm.g + cm.b); vec3 lo = mapTexelToLinear(texture2D(map, vUv, 5.0)).rgb * diffuse; float ll = dot(lo, vec3(0.3, 0.6, 0.1));
+    vec3 tg = mix(vec3(0.10, 0.145, 0.040), vec3(0.17, 0.185, 0.065), clamp((c2.r - 0.5) * 3.0 + 0.45, 0.0, 1.0)), th = mix(vec3(0.27, 0.265, 0.25), vec3(ll), 0.45), tp = mix(vec3(0.20, 0.165, 0.115), lo, 0.7);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(tg, lo, 0.18) * ct + th * ch + tp * cp, 0.92 * tf);` : ''}
     float ck = 1.0 + ct * clamp((c1.r - 0.5) * 4.2 + (c2.r - 0.5) * 2.2, -0.75, 1.2) + ch * ((c1.b - 0.5) * 0.9 + (c2.b - 0.5) * 0.5) + cp * ((c1.b - 0.5) * 1.5 + (c2.r - 0.5) * 2.2);
     float cl = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); vec3 cg = mix(vec3(0.085, 0.13, 0.034), vec3(0.15, 0.165, 0.055), clamp((c2.r - 0.5) * 3.0 + 0.4, 0.0, 1.0));
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(cg, diffuseColor.rgb, clamp(cl * 3.0, 0.0, 0.6)), 0.6 * ct * cf) * mix(1.0, clamp(ck, 0.25, 2.2), cf);
@@ -317,7 +322,7 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dc).rgb * diffuse, dc.a);
 }${dl ? ZEMC_GLSL : ''}${zem ? ZEM_GLSL : ''}`);
     };
-    m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '') + (dl ? 'C' : '');
+    m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '') + (dl ? ZEM_TEX ? 'CT' : 'C' : '');
   }
   function detailUpdate() {
     if (vJazde()) { DET.gen++; DET.key = ''; return; }   // za jazdy ostáva posledná; po zastavení sa načíta nová
@@ -2200,7 +2205,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
       if (SAVED && SAVED.t && SAVED.p && SAVED.t.every(isFinite) && SAVED.p.every(isFinite)) { controls.target.set(...SAVED.t); camera.position.set(...SAVED.p); controls.update(); window.__pohladDany = true; }
       else flyTo(821, -1709, 1400);
       setInterval(() => { if (walk) return; try { localStorage.setItem('pohlad', JSON.stringify({ t: controls.target.toArray(), p: camera.position.toArray() })); } catch (e) { } }, 1500);   // ukladá polohu každých 1,5 s
-      window.__app = { HX, HY, makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
+      window.__app = { HX, HY, makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, busStopLines, busGreen, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
       if (window.__infoInit) INFO = window.__infoInit({
         $, scene, camera, tiles, heightAt, target: controls.target, BUS, MLOAD, canvas, CAR, LCOL, EYE, busClock, premava, tripEcv, camState, setCam, stop: stopMotion, anim: a => { anim = a; }, enterWalk, exitWalk, look: applyLook, walk: () => walk, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }
