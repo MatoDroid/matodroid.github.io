@@ -244,11 +244,13 @@
             c += (texture2D(tD, vUv + uDir * 1.385).rgb + texture2D(tD, vUv - uDir * 1.385).rgb) * 0.316;
             c += (texture2D(tD, vUv + uDir * 3.231).rgb + texture2D(tD, vUv - uDir * 3.231).rgb) * 0.070; gl_FragColor = vec4(c, 1.0); }` });
       const comp = new THREE.ShaderMaterial({
-        uniforms: { tD: { value: null }, tB: { value: null }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uExpo: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1.08 },
+        uniforms: { tD: { value: null }, tB: { value: null }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uExpo: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1.08 }, uSv: window.SV ? SV.uSv : { value: 0 },
           uTime: { value: 0 }, uRain: { value: 0 }, uFlash: { value: 0 }, uAsp: { value: 1 }, uFx: { value: new THREE.Vector2() } },
         vertexShader: VS, depthTest: false, depthWrite: false,
-        fragmentShader: `uniform sampler2D tD, tB; uniform vec2 uSun; uniform float uRays, uExpo, uSat, uTime, uRain, uFlash, uAsp; uniform vec2 uFx; uniform vec3 uTint; varying vec2 vUv;
+        fragmentShader: `uniform sampler2D tD, tB; uniform vec2 uSun; uniform float uSv; uniform float uRays, uExpo, uSat, uTime, uRain, uFlash, uAsp; uniform vec2 uFx; uniform vec3 uTint; varying vec2 vUv;
           float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+          // svetlé fasády sa neprepália: jas sa stláča spolu, takže farba ostane, tiene majú kontrast
+          vec3 jemne(vec3 x){ x *= 2.75; float l = max(dot(x, vec3(0.2126, 0.7152, 0.0722)), 1e-4), t = l * (1.0 + l / 80.0) / (1.0 + l); t = pow(t, 1.4); vec3 y = x * (t / l); return clamp(mix(vec3(t), y, 1.14 - 0.35 * smoothstep(0.55, 1.0, t)), 0.0, 1.0); }
           vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
           float lum(vec3 c){ float l = dot(c, vec3(0.299, 0.587, 0.114)); return sqrt(l / (1.0 + l)); }
           // počas jazdy: vyhladenie hrán z hotového obrázka (FXAA) namiesto 4 vzoriek na pixel; uFx = veľkosť pixelu, 0 = vypnuté
@@ -275,7 +277,7 @@
               for (int i = 0; i < 40; i++) { tc -= dl; r += texture2D(tB, tc).rgb * dec; dec *= 0.955; }
               col += r * 0.03 * uRays * vec3(1.0, 0.9, 0.75);
             }
-            col = aces(col * uExpo) * uTint;
+            col = mix(aces(col * uExpo), jemne(col * uExpo), uSv) * uTint;
             float l = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(l), col, uSat);
             col = mix(col, col * col * (3.0 - 2.0 * col), 0.18);                 // jemný S-kontrast
             col *= 1.0 - 0.38 * smoothstep(0.35, 0.95, length((vUv - 0.5) * vec2(uAsp, 1.0)) / max(uAsp, 1.0) * 1.4);   // vinetácia

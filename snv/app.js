@@ -153,7 +153,7 @@
   const EYE = 1.7;
   let TOUCH = matchMedia('(pointer: coarse)').matches;       // hlavné ukazovadlo je prst (mobil, tablet); PC s myšou = nie
   addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && !TOUCH) { TOUCH = true; if (walk) $('joy').style.display = 'block'; } }, true);
-  const GLB_VER = '20261225f';
+  const GLB_VER = '20261226d';
   let showBld = true, showRoad = true, showTree = true, showLamp = true, showStop = true; const STOP = new Set(); fetch('zastavky.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => STOP.add(n))).catch(() => {}); const LAMP = new Set(); fetch('lampy.json?v=' + Date.now()).then(r => r.json()).then(a => a.forEach(n => LAMP.add(n))).catch(() => {});
   const RY = window.RYCHLOST, novaSnimka = RY.zorad(renderer, camera);
   const texCache = new Map();
@@ -180,7 +180,7 @@
       const sharp = () => { const q = t.mesh && t.mesh.material.map; return q && q.isCanvasTexture ? q : null; };
       const jpg = sharp() ? null : await tex(`tiles/${t.name}/${k === 0 ? 'tex.jpg' : 'tex_lo.jpg'}`, true);
       const x0 = t.c0 - HX, z0 = t.r0 - HY, mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.8, 0.8, 0.8) });
-      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750), zemPri(x0, z0));
+      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750), zemPri(x0, z0)); SV.pridaj(mat, SV.dlazdica(t, x0, z0, GLB_VER), 0.75);
       const m = await RY.teren(hd, k, t.lods[k].stride, x0, z0, mat, camera.position);
       const texture = sharp() || jpg || await tex(`tiles/${t.name}/tex_lo.jpg`, true); if (jpg && jpg !== texture) jpg.dispose();
       mat.map = texture;
@@ -325,29 +325,31 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   const NOMASK = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   const ALLMASK = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); ALLMASK.needsUpdate = true;
   const ROOF_ALL = !/[?&]strechy=farba/.test(location.search);   // strechy LoD2.2 (roofer): ortofoto na strechách celého mesta (ZBGIS, kde nie je mestské 10 cm)
+  let DETAILY = { ao: {}, dom: {}, auta: {} };      // hotové dlaždice s tieňovaním, detailmi domov a autami (praca/105_cele_mesto.py -> detaily.json: dlaždica -> verzia)
+  const CISTE_SKRIDLY = { has: n => n in DETAILY.dom };
   function orthoRoof(m, t) {
     if (!t.roofU) {
       t.roofU = { ortho: { value: t.mesh ? t.mesh.material.map : NOMASK }, omask: { value: ROOF_ALL ? ALLMASK : NOMASK }, oBox: { value: new THREE.Vector2(t.c0 - HX - 0.5, t.r0 - HY - 0.5) } };
       if (!ROOF_ALL) TL.load(`tiles/${t.name}/omask.png?v=${GLB_VER}`, tx => { t.roofU.omask.value = tx; });
     }
-    const u = t.roofU;
-    if (m.normalMap) m.normalScale.set(.35, .35);
+    const u = t.roofU, cista = m.name === 'Budova_Skridla' && CISTE_SKRIDLY.has(t.name);   // čistá škridla namiesto rozmazanej fotky (praca/99_detaily.py)
+    if (m.normalMap) m.normalScale.set(cista ? 1 : .35, cista ? 1 : .35);
     m.onBeforeCompile = s => {
-      s.uniforms.ortho = u.ortho; s.uniforms.omask = u.omask; s.uniforms.oBox = u.oBox; s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
+      s.uniforms.uSv = SV.uSv; s.uniforms.ortho = u.ortho; s.uniforms.omask = u.omask; s.uniforms.oBox = u.oBox; s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox;
       s.vertexShader = 'varying vec2 vOXZ;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvOXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
-      s.fragmentShader = 'varying vec2 vOXZ;\nuniform sampler2D ortho;\nuniform sampler2D omask;\nuniform vec2 oBox;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader
+      s.fragmentShader = (cista ? '#define CISTA 0.0\n' : '#define CISTA 1.0\n') + 'uniform float uSv;\nvarying vec2 vOXZ;\nuniform sampler2D ortho;\nuniform sampler2D omask;\nuniform vec2 oBox;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + s.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 ouv = clamp((vOXZ - oBox) / 1001.0, 0.001, 0.999);
 vec2 ouvf = vec2(ouv.x, 1.0 - ouv.y);
-float om = texture2D(omask, ouvf).r;
+float om = texture2D(omask, ouvf).r * CISTA;
 vec3 oc = sRGBToLinear(texture2D(ortho, ouvf)).rgb;
 vec2 duv = (vOXZ - dBox.xy) * dBox.z;   // zblízka aj na strechách detailná vrstva
 if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) { vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y)); oc = mix(oc, sRGBToLinear(dc).rgb, dc.a); }
 float ol = dot(oc, vec3(0.2126, 0.7152, 0.0722)); oc = mix(vec3(ol), oc, 0.85);
-diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += oc * 0.35 * om;');
+diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += oc * mix(0.35, 0.10, uSv) * om;');
     };
-    m.customProgramCacheKey = () => 'orthoRoof';
+    m.customProgramCacheKey = () => 'orthoRoof' + cista;
     m.needsUpdate = true;
   }
   function styleMaterials(root, t) {
@@ -373,7 +375,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     root.traverse(o => { if (o.isMesh && o.geometry.attributes.color_1) { o.geometry.setAttribute('color', o.geometry.attributes.color_1); o.geometry.deleteAttribute('color_1'); } });
   }
   async function loadGLB(url) {
-    const r = await fetch(url + '?v=' + GLB_VER); if (!r.ok) return null; const buf = await r.arrayBuffer();
+    const dl = /tiles\/(\w+)\/objekty/.exec(url), r = await fetch(url + '?v=' + GLB_VER + (dl && DETAILY.dom[dl[1]] || '')); if (!r.ok) return null; const buf = await r.arrayBuffer();
     return new Promise((res, rej) => gl.parse(buf, '', g => { fixColors(g.scene); res(g.scene); }, rej));
   }
 
@@ -458,7 +460,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     if (t.objBusy) return; t.objBusy = true;
     try {
       if (want && t.name === '03_06' && !t.pj) { t.pj = PJ.build(styleMaterials); t.pj.visible = showRoad && !ORT_HIDE_ROADS; scene.add(t.pj); window.__pj = t.pj; }
-      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); await RY.dych(); await RY.rozdel(s); showParts(s); RY.postupne(s); t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
+      if (want && t.obj === null) { const s = await loadGLB(`tiles/${t.name}/objekty.glb`); if (s) { styleMaterials(s, t); SV.strom(s, SV.dlazdica(t, t.c0 - HX, t.r0 - HY, GLB_VER)); await RY.dych(); await RY.rozdel(s); showParts(s); RY.postupne(s); t.bridge = []; s.traverse(c => { if (c.isMesh && /^Mosty/i.test(c.name || (c.parent && c.parent.name) || '')) t.bridge.push(c); }); t.obj = s; scene.add(s); } else t.obj = false; }
       else if (!want && t.obj) { disposeTree(t.obj); t.obj = null; }
     } catch (e) { console.warn('objekty', t.name, e.message); t.obj = false; }
     t.objBusy = false;
@@ -470,7 +472,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
     const st = MLOAD[n];
     if (want && st === undefined) {
       if (mBusy) return; mBusy = true; MLOAD[n] = 'busy';   // po jednom, najbližší prvý (pozri updateModels), aby sa mapa nesekala
-      try { const m = await loadGLB(`modely/${n}.glb`); if (m) { styleMaterials(m); await RY.dych(); for (const c of [...m.children]) { RY.spoj(c, null, EMI, renderer.capabilities.isWebGL2); await RY.dych(); } wrapModels(m); m.visible = showBld; scene.add(m); MLOAD[n] = m; } else MLOAD[n] = false; }
+      try { const m = await loadGLB(`modely/${n}.glb`); if (m) { styleMaterials(m); await RY.dych(); for (const c of [...m.children]) { RY.spoj(c, null, EMI, renderer.capabilities.isWebGL2); await RY.dych(); } wrapModels(m); { const c = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3()); for (const t of tiles.values()) if (rectDist(t, c.x, c.z) <= 0) { SV.strom(m, SV.dlazdica(t, t.c0 - HX, t.r0 - HY, GLB_VER)); break; } } m.visible = showBld; scene.add(m); MLOAD[n] = m; } else MLOAD[n] = false; }
       catch (e) { console.warn('model', n, e.message); MLOAD[n] = false; }
       mBusy = false;
     } else if (!want && st && st !== 'busy') { disposeTree(st); delete MOBJ[n]; delete MLOAD[n]; }
@@ -2165,7 +2167,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
   }
   (async function init() {
     try {
-      IDX = await (await fetch('index.json')).json(); try { ORTHO_ROOF = new Set(await (await fetch('omask.json?v=' + GLB_VER)).json()); } catch (e) { } HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
+      IDX = await (await fetch('index.json')).json(); try { DETAILY = await (await fetch('detaily.json?v=' + Date.now())).json(); window.DETAILY = DETAILY; SV.hotove(DETAILY.ao); } catch (e) { console.warn('detaily', e); } try { ORTHO_ROOF = new Set(await (await fetch('omask.json?v=' + GLB_VER)).json()); } catch (e) { } HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
       IDX.tiles.forEach(i => tiles.set(i.name, Object.assign({}, i, { lod: -1, heights: [null, null, null, null], mesh: null, obj: null, tr: null, lm: null, st: null })));
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
@@ -2175,7 +2177,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * 0.75, om);`)
       if (SAVED && SAVED.t && SAVED.p && SAVED.t.every(isFinite) && SAVED.p.every(isFinite)) { controls.target.set(...SAVED.t); camera.position.set(...SAVED.p); controls.update(); window.__pohladDany = true; }
       else flyTo(821, -1709, 1400);
       setInterval(() => { if (walk) return; try { localStorage.setItem('pohlad', JSON.stringify({ t: controls.target.toArray(), p: camera.position.toArray() })); } catch (e) { } }, 1500);   // ukladá polohu každých 1,5 s
-      window.__app = { makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
+      window.__app = { HX, HY, makeBusC, makeBusR, makeBusU, makeBus, setPlate, renderer, hemi, sun, flyTo, tiles, scene, camera, controls, heightAt, BUS, DZ, dzMaterial, SM, CAR, updateBuses, makePost, pick, merc, ortUpdate }; if (window.__edGps) window.__app.edGps = window.__edGps; smInit();
       if (window.__infoInit) INFO = window.__infoInit({
         $, scene, camera, tiles, heightAt, target: controls.target, BUS, MLOAD, canvas, CAR, LCOL, EYE, busClock, premava, tripEcv, camState, setCam, stop: stopMotion, anim: a => { anim = a; }, enterWalk, exitWalk, look: applyLook, walk: () => walk, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }

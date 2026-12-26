@@ -25,12 +25,26 @@ window.RL_TREES = function (A) {
       x.strokeStyle = 'rgba(0,0,0,0.25)'; x.lineWidth = 0.6; x.beginPath(); x.moveTo(0, -12); x.lineTo(0, 12); x.stroke(); x.restore();
     }
   });
-  const twigTex = canvasTex(256, 256, (x, w, h) => {   // zimná koruna: jemné konáriky
-    const r = rng(17);
-    function tw(px, py, a, len, wd, d) { const qx = px + Math.cos(a) * len, qy = py + Math.sin(a) * len; x.strokeStyle = `rgba(${70 + r() * 30 | 0},${58 + r() * 22 | 0},${48 + r() * 18 | 0},0.95)`; x.lineWidth = wd; x.beginPath(); x.moveTo(px, py); x.lineTo(qx, qy); x.stroke();
-      if (d < 5) { tw(qx, qy, a - 0.3 - r() * 0.4, len * 0.72, wd * 0.7, d + 1); tw(qx, qy, a + 0.3 + r() * 0.4, len * 0.72, wd * 0.7, d + 1); } }
-    for (let k = 0; k < 5; k++) tw(w / 2, h * 0.95, -Math.PI / 2 + (r() - 0.5) * 1.2, h * 0.24, 3, 0);
-  });
+  // zimné konáriky: vetvička vyrastá zo spodku obrázka; vlastné zmenšeniny držia krytie, aby sa v diaľke nerozpadla na bodky
+  const twigTex = (() => {
+    const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'), r = rng(17); x.lineCap = 'round';
+    function tw(px, py, a, len, wd, d) {
+      let qx = px, qy = py; const n = 3;
+      for (let k = 0; k < n; k++) { const ox = qx, oy = qy; a += (r() - 0.5) * 0.28 + (-Math.PI / 2 - a) * 0.05; qx += Math.cos(a) * len / n; qy += Math.sin(a) * len / n; const g = r() * 26 | 0;
+        x.strokeStyle = `rgb(${78 + g},${64 + g},${54 + g * 0.8 | 0})`; x.lineWidth = Math.max(1.5, wd * (1 - 0.25 * k / n)); x.beginPath(); x.moveTo(ox, oy); x.lineTo(qx, qy); x.stroke();
+        if (d < 4 && r() < 0.75) tw(qx, qy, a + (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), len * (0.5 + r() * 0.18), wd * 0.6, d + 1); }
+      if (d < 4) { tw(qx, qy, a - 0.2 - r() * 0.3, len * 0.66, wd * 0.62, d + 1); tw(qx, qy, a + 0.2 + r() * 0.3, len * 0.66, wd * 0.62, d + 1); }
+    }
+    tw(S / 2, S - 1, -Math.PI / 2, S * 0.34, 7, 0);
+    const mips = [c], cover = A => { let n = 0; for (let i = 3; i < A.length; i += 4) if (A[i] > 115) n++; return n / (A.length / 4); };
+    const fill = (cv, want) => { const g = cv.getContext('2d'), im = g.getImageData(0, 0, cv.width, cv.height), D = im.data; let k = 1;
+      if (want) { let lo = 1, hi = 12; for (let t = 0; t < 12; t++) { k = (lo + hi) / 2; let n = 0; for (let i = 3; i < D.length; i += 4) if (D[i] * k > 115) n++; if (n / (D.length / 4) < want) lo = k; else hi = k; } }
+      for (let i = 0; i < D.length; i += 4) { if (D[i + 3] < 8) { D[i] = 88; D[i + 1] = 74; D[i + 2] = 62; } D[i + 3] = Math.min(255, D[i + 3] * k); } return im; };
+    const w0 = cover(x.getImageData(0, 0, S, S).data), ims = [fill(c, 0)];
+    for (let s = S / 2; s >= 1; s /= 2) { const m = document.createElement('canvas'); m.width = m.height = s; m.getContext('2d').drawImage(mips[mips.length - 1], 0, 0, s, s); mips.push(m); ims.push(fill(m, s > 3 ? w0 * ({ 256: 0.62, 128: 0.4, 64: 0.27, 32: 0.2 }[s] || 0.16) : 0)); }
+    const t = new THREE.DataTexture(new Uint8Array(ims[0].data.buffer), S, S, THREE.RGBAFormat); t.mipmaps = ims.map(m => { const w = m.width, o = new Uint8Array(w * w * 4); for (let y = 0; y < w; y++) o.set(m.data.subarray((w - 1 - y) * w * 4, (w - y) * w * 4), y * w * 4); return { data: o, width: w, height: w }; });   // DataTexture sa neprevracia, preto riadky odzadu
+    t.generateMipmaps = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; t.needsUpdate = true; return t;
+  })();
   const SUMMER = ['#3f6b25', '#4d7c2b', '#5b8a30', '#2f5a1f', '#6a9436', '#40712a'];
   const AUTUMN = ['#c9822a', '#b5651d', '#d9a13b', '#8e5b1d', '#a8741f', '#c54d1f', '#7d8a2a'];
   const SPRING = ['#7fb24a', '#8cc255', '#6da23f', '#9bd060', '#5e9a3a'];
@@ -83,6 +97,28 @@ window.RL_TREES = function (A) {
     branch(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), 0.5, 0.022, 0);
     return norm(W, L);
   }
+  // holý listnatý strom v zime: hustejšie rozkonárenie, vetvičky vyrastajú z konárov von
+  function bare(seed) {
+    const r = rng(seed), W = builder(), L = builder(), V = (x, y, z) => new THREE.Vector3(x, y, z);
+    function twig(p, d, s) { const ld = d.clone().add(V(r() - 0.5, r() * 0.35, r() - 0.5).multiplyScalar(1.1)).normalize(); card(L, p.clone().addScaledVector(ld, s / 2), ld, s * 0.95, s, r() * Math.PI); }
+    function branch(a, dir, len, rad, depth) {
+      const seg = depth === 0 ? 4 : depth === 1 ? 4 : depth === 2 ? 3 : 2, pts = [a.clone()]; let p = a.clone(), d = dir.clone();
+      for (let s = 0; s < seg; s++) {
+        d.add(V(r() - 0.5, (depth ? 0.32 : 0.1) * r(), r() - 0.5).multiplyScalar(depth ? 0.42 : 0.16)).normalize();
+        const q = p.clone().addScaledVector(d, len / seg), f = depth ? 0.55 : 0.3; cyl(W, p, q, rad * (1 - f * s / seg), rad * (1 - f * (s + 1) / seg), depth < 1 ? 8 : depth < 2 ? 5 : 3); p = q; pts.push(q.clone());
+        if (depth >= 2 && r() < 0.5) twig(p, d, 0.14 + r() * 0.06);
+      }
+      if (depth >= 3) { twig(p, d, 0.17); return; }
+      if (depth === 2) twig(p, d, 0.18);
+      const n = depth === 0 ? 7 : depth === 1 ? 5 : 3, az0 = r() * 6.28;
+      for (let k = 0; k < n; k++) {
+        const t = depth === 0 ? 0.5 + 0.5 * k / (n - 1) : 0.3 + 0.7 * (k + r() * 0.6) / n, i = Math.min(seg - 1, t * seg | 0), st = pts[i].clone().lerp(pts[i + 1], Math.min(1, t * seg - i)), az = az0 + k * 2.4, el = 0.35 + r() * 0.35 + (depth === 0 ? 0.5 * k / n : 0);
+        branch(st, V(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).lerp(d, depth ? 0.4 : 0.12).normalize(), len * (depth === 0 ? 0.85 : 0.6) * (0.8 + 0.35 * r()), rad * (depth === 0 ? 0.5 : 0.52), depth + 1);
+      }
+    }
+    branch(V(0, 0, 0), V(0, 1, 0), 0.42, 0.026, 0);
+    return norm(W, L);
+  }
   // ihličnan (smrek): kmeň a praslen vetiev s ihličím, zhora užší
   function conifer(seed) {
     const r = rng(seed), W = builder(), L = builder();
@@ -131,13 +167,15 @@ window.RL_TREES = function (A) {
     };
     return m;
   }
-  const woodM = windy(new THREE.MeshLambertMaterial({ map: barkTex, color: 0xe2d8cc }));
+  const woodM = windy(new THREE.MeshLambertMaterial({ map: barkTex, color: SEA.leaf > 0.05 ? 0xe2d8cc : 0xd9d4cc }));
   const leafDec = windy(new THREE.MeshLambertMaterial({ map: SEA.leaf > 0.05 ? leafTex(SEA.pal) : twigTex, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide }));
+  if (SEA.leaf <= 0.05) leafDec.alphaToCoverage = false;      // vetvičky by sa na hranách miešali so svetlým podkladom (biele obrysy proti oblohe)
   const leafCon = windy(new THREE.MeshLambertMaterial({ map: needleTex, alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide }));
   const depthOf = map => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.45 });
 
   // prototypy
-  const PROTO = [deciduous(1), deciduous(7), deciduous(23), conifer(4), conifer(9)];
+  const HOLE = SEA.leaf <= 0.05 && !/stromy=stare/.test(location.search), LIST = HOLE ? bare : deciduous;
+  const PROTO = [LIST(1), LIST(7), LIST(23), conifer(4), conifer(9)];
   const isCon = k => k >= 3;
 
   // ---------- obrázok stromu pre diaľku: vykreslí prototyp zboku do textúry s priehľadnosťou
@@ -145,7 +183,7 @@ window.RL_TREES = function (A) {
     const S = 256, rt = new THREE.WebGLRenderTarget(S, S * 2), sc = new THREE.Scene();
     sc.add(new THREE.HemisphereLight(0xffffff, 0x999988, 2.2)); const dl = new THREE.DirectionalLight(0xffffff, 1.2); dl.position.set(1, 2, 3); sc.add(dl);
     sc.add(new THREE.Mesh(pr.wood, new THREE.MeshLambertMaterial({ map: barkTex, color: 0xb9ada0 })));
-    sc.add(new THREE.Mesh(pr.leaf, new THREE.MeshLambertMaterial({ map: con ? needleTex : leafDec.map, alphaTest: 0.45, side: THREE.DoubleSide })));
+    sc.add(new THREE.Mesh(pr.leaf, new THREE.MeshLambertMaterial({ map: con ? needleTex : leafDec.map, alphaTest: con || SEA.leaf > 0.05 ? 0.45 : 0.8, side: THREE.DoubleSide })));
     const cam = new THREE.OrthographicCamera(-0.5, 0.5, 1, 0, -5, 5); cam.position.set(0, 0, 2); cam.lookAt(0, 0, 0); cam.position.set(0, 0, 2);
     const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(), prev = renderer.getRenderTarget(), fog = scene.fog;
     renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, cam);
@@ -170,7 +208,7 @@ window.RL_TREES = function (A) {
   const MAXN = 6000, MAXF = 30000, groups = [];
   PROTO.forEach((pr, k) => {
     const con = isCon(k), wood = new THREE.InstancedMesh(pr.wood, woodM, MAXN), leaf = new THREE.InstancedMesh(pr.leaf, con ? leafCon : leafDec, MAXN);
-    const bm = windy(new THREE.MeshLambertMaterial({ map: BILL[k], alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide }));
+    const bm = windy(new THREE.MeshLambertMaterial({ map: BILL[k], color: con || SEA.leaf > 0.05 ? 0xffffff : new THREE.Color(1.5, 1.42, 1.35), alphaTest: con || SEA.leaf > 0.05 ? 0.5 : 0.22, alphaToCoverage: true, side: THREE.DoubleSide }));
     const bill = new THREE.InstancedMesh(billGeo, bm, MAXF);
     leaf.customDepthMaterial = depthOf(leaf.material.map); bill.customDepthMaterial = depthOf(BILL[k]);
     leaf.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAXN * 3).fill(1), 3); bill.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAXF * 3).fill(1), 3);
