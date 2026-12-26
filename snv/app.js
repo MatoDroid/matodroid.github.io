@@ -180,7 +180,7 @@
       const sharp = () => { const q = t.mesh && t.mesh.material.map; return q && q.isCanvasTexture ? q : null; };
       const jpg = sharp() ? null : await tex(`tiles/${t.name}/${k === 0 ? 'tex.jpg' : 'tex_lo.jpg'}`, true);
       const x0 = t.c0 - HX, z0 = t.r0 - HY, mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(0.8, 0.8, 0.8) });
-      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750), zemPri(x0, z0)); SV.pridaj(mat, SV.dlazdica(t, x0, z0, GLB_VER), 0.75);
+      terrainDetail(mat, PJ.near(x0 + 500, z0 + 500, 750), zemPri(x0, z0), k <= 1 ? zemDl(t, x0, z0) : null); SV.pridaj(mat, SV.dlazdica(t, x0, z0, GLB_VER), 0.75);
       const m = await RY.teren(hd, k, t.lods[k].stride, x0, z0, mat, camera.position);
       const texture = sharp() || jpg || await tex(`tiles/${t.name}/tex_lo.jpg`, true); if (jpg && jpg !== texture) jpg.dispose();
       mat.map = texture;
@@ -266,10 +266,33 @@
     if (!ZEM.u.zMask.value) {
       let n = 0; const ok = () => { if (++n === 2) ZEM.u.zBox.value.set(a, b, 1 / w, 1 / h); };
       const m = ZEM.u.zMask.value = TL.load('zem/maska.png', ok); m.format = THREE.LuminanceAlphaFormat; m.generateMipmaps = false; m.minFilter = THREE.LinearFilter;
-      const d = ZEM.u.zDet.value = TL.load('zem/detail.jpg', ok); d.wrapS = d.wrapT = THREE.RepeatWrapping; d.anisotropy = maxA;
+      const d = ZEM.u.zDet.value = TL.load('zem/detail.jpg?v=2', ok); d.wrapS = d.wrapT = THREE.RepeatWrapping; d.anisotropy = maxA;
     }
     return true;
   }
+  // ostatok mesta: trieda zeme po dlaždiciach (praca/109_zem_mesto.py; R tráva, G spevnená plocha, B pôda), len pre blízke dlaždice
+  const NIC = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); NIC.needsUpdate = true;
+  function zemDl(t, x0, z0) {
+    if (!ZEM_ON || !(t.name in DETAILY.zem)) return null;
+    if (!ZEM.u.zDet.value) { const d = ZEM.u.zDet.value = TL.load('zem/detail.jpg?v=2'); d.wrapS = d.wrapT = THREE.RepeatWrapping; d.anisotropy = maxA; }
+    if (!t.zemU) { t.zemU = { cMask: { value: NIC }, cBox: { value: new THREE.Vector2(x0 - 0.5, z0 - 0.5) } }; TL.load(`tiles/${t.name}/zem.jpg?v=${DETAILY.zem[t.name]}`, m => { t.zemU.cMask.value = m; }); }
+    return t.zemU;
+  }
+  const ZEMC_GLSL = `
+{
+  vec2 cu = (vDXZ - cBox) / 1001.0; vec4 cm = texture2D(cMask, vec2(cu.x, 1.0 - cu.y));
+  float cf = 1.0 - smoothstep(30.0, 85.0, vZD);
+#ifdef ZEM_NAM
+  vec2 nu = (vDXZ - zBox.xy) * zBox.zw; if (zBox.z > 0.0 && nu.x > 0.0 && nu.y > 0.0 && nu.x < 1.0 && nu.y < 1.0) cf *= 1.0 - texture2D(zMask, vec2(nu.x, 1.0 - nu.y)).a;   // námestie má vlastnú, jemnejšiu masku
+#endif
+  if (cf > 0.0) {
+    vec3 c1 = texture2D(zDet, vDXZ / 2.6).rgb, c2 = texture2D(zDet, vec2(vDXZ.y * 0.8 + vDXZ.x * 0.6, vDXZ.x * 0.8 - vDXZ.y * 0.6) / 7.1).rgb;
+    float ct = clamp(cm.r + (c1.r - 0.5) * 1.6 * (1.0 - abs(cm.r * 2.0 - 1.0)), 0.0, 1.0), ch = cm.g * (1.0 - ct), cp = max(1.0 - ct - ch, 0.0) * step(0.02, cm.r + cm.g + cm.b);
+    float ck = 1.0 + ct * clamp((c1.r - 0.5) * 4.2 + (c2.r - 0.5) * 2.2, -0.75, 1.2) + ch * ((c1.b - 0.5) * 0.9 + (c2.b - 0.5) * 0.5) + cp * ((c1.b - 0.5) * 1.5 + (c2.r - 0.5) * 2.2);
+    float cl = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)); vec3 cg = mix(vec3(0.085, 0.13, 0.034), vec3(0.15, 0.165, 0.055), clamp((c2.r - 0.5) * 3.0 + 0.4, 0.0, 1.0));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(cg, diffuseColor.rgb, clamp(cl * 3.0, 0.0, 0.6)), 0.6 * ct * cf) * mix(1.0, clamp(ck, 0.25, 2.2), cf);
+  }
+}`;
   const ZEM_GLSL = `
 vec2 zuv = (vDXZ - zBox.xy) * zBox.zw;
 vec3 zg1 = texture2D(zDet, vDXZ / 2.6).rgb;
@@ -283,18 +306,18 @@ if (zBox.z > 0.0 && zuv.x > 0.0 && zuv.y > 0.0 && zuv.x < 1.0 && zuv.y < 1.0) {
   vec3 zg = mix(vec3(0.085, 0.135, 0.032), vec3(0.15, 0.17, 0.05), clamp((zg2.r - 0.5) * 3.0 + 0.4, 0.0, 1.0));   // tráva: tiene zapečené v snímke zblízka zosvetliť
   diffuseColor.rgb = mix(diffuseColor.rgb, zg, 0.5 * zt * zf) * mix(1.0, zk, zf);
 }`;
-  function terrainDetail(m, cut, zem) {
+  function terrainDetail(m, cut, zem, dl) {
     m.onBeforeCompile = s => {   // cameraPosition Lambert v r128 nedostáva, vzdialenosť ide z vertex shadera
-      s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox; if (zem) Object.assign(s.uniforms, ZEM.u);
-      s.vertexShader = 'varying vec2 vDXZ;\nvarying float vDY;\n' + (zem ? 'varying float vZD;\n' : '') + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 vDW = modelMatrix * vec4(transformed, 1.0); vDXZ = vDW.xz; vDY = vDW.y;' + (zem ? '\nvZD = length((viewMatrix * vDW).xyz);' : ''));
-      s.fragmentShader = 'varying vec2 vDXZ;\nvarying float vDY;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + (zem ? 'varying float vZD;\nuniform sampler2D zMask;\nuniform sampler2D zDet;\nuniform vec4 zBox;\n' : '') + s.fragmentShader.replace('#include <map_fragment>', `${cut ? PJ.glsl : ''}#include <map_fragment>
+      s.uniforms.dTex = DET.u.dTex; s.uniforms.dBox = DET.u.dBox; if (zem || dl) Object.assign(s.uniforms, ZEM.u, dl || {});
+      s.vertexShader = 'varying vec2 vDXZ;\nvarying float vDY;\n' + (zem || dl ? 'varying float vZD;\n' : '') + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 vDW = modelMatrix * vec4(transformed, 1.0); vDXZ = vDW.xz; vDY = vDW.y;' + (zem || dl ? '\nvZD = length((viewMatrix * vDW).xyz);' : ''));
+      s.fragmentShader = 'varying vec2 vDXZ;\nvarying float vDY;\nuniform sampler2D dTex;\nuniform vec3 dBox;\n' + (zem ? '#define ZEM_NAM\n' : '') + (zem || dl ? 'varying float vZD;\nuniform sampler2D zMask;\nuniform sampler2D zDet;\nuniform vec4 zBox;\n' : '') + (dl ? 'uniform sampler2D cMask;\nuniform vec2 cBox;\n' : '') + s.fragmentShader.replace('#include <map_fragment>', `${cut ? PJ.glsl : ''}#include <map_fragment>
 vec2 duv = (vDXZ - dBox.xy) * dBox.z;
 if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   vec4 dc = texture2D(dTex, vec2(duv.x, 1.0 - duv.y));
   diffuseColor.rgb = mix(diffuseColor.rgb, sRGBToLinear(dc).rgb * diffuse, dc.a);
-}${zem ? ZEM_GLSL : ''}`);
+}${dl ? ZEMC_GLSL : ''}${zem ? ZEM_GLSL : ''}`);
     };
-    m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '');
+    m.customProgramCacheKey = () => (cut ? 'terrainDetailPJ' : 'terrainDetail') + (zem ? 'Z' : '') + (dl ? 'C' : '');
   }
   function detailUpdate() {
     if (vJazde()) { DET.gen++; DET.key = ''; return; }   // za jazdy ostáva posledná; po zastavení sa načíta nová
@@ -325,7 +348,7 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   const NOMASK = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   const ALLMASK = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); ALLMASK.needsUpdate = true;
   const ROOF_ALL = !/[?&]strechy=farba/.test(location.search);   // strechy LoD2.2 (roofer): ortofoto na strechách celého mesta (ZBGIS, kde nie je mestské 10 cm)
-  let DETAILY = { ao: {}, dom: {}, auta: {} };      // hotové dlaždice s tieňovaním, detailmi domov a autami (praca/105_cele_mesto.py -> detaily.json: dlaždica -> verzia)
+  let DETAILY = { ao: {}, dom: {}, auta: {}, zem: {} };      // hotové dlaždice s tieňovaním, detailmi domov a autami (praca/105_cele_mesto.py -> detaily.json: dlaždica -> verzia)
   const CISTE_SKRIDLY = { has: n => n in DETAILY.dom };
   function orthoRoof(m, t) {
     if (!t.roofU) {
@@ -358,7 +381,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
       ms.forEach(m => {
         if (/Kolajnice/i.test(m.name)) m.side = THREE.DoubleSide;
         if (/^Znacenie/i.test(m.name)) { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -3; m.side = THREE.DoubleSide; }
-        m.metalness = 0; m.roughness = Math.max(m.roughness ?? 1, .7); if (/Voda/i.test(m.name)) m.roughness = .15;
+        m.metalness = 0; m.roughness = Math.max(m.roughness ?? 1, .7); if (/Voda/i.test(m.name)) VODA.pridaj(m);
         const sk = Object.keys(SPR).find(k => m.name.startsWith(k));
         if (sk) EMI.add(m);   // okná (ploché okenné sprity) v noci svietia
         if (sk && !m.userData.s) { m.userData.s = 1; m.map = mt(SPR[sk], true); m.alphaTest = .5; m.color.setRGB(1, 1, 1); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.needsUpdate = true; }
@@ -2161,13 +2184,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     updateNight(dt); update(now); RY.obnov(tiles, camera.position, now); updateBuses(); if (INFO) INFO.krok(); updateSigns(now);
     novaSnimka();
     if (window.__beforeRender) window.__beforeRender(dt, now);   // ?realita: obloha, počasie, render do textúry
-    hlbka(); renderer.render(scene, camera);
+    VODA.krok(now, scene, renderer); hlbka(); renderer.render(scene, camera);
     window.__renderNow = () => renderer.render(scene, camera);
     if (window.__afterRender) window.__afterRender();   // editor: lupa čerpá z práve vykresleného plátna
   }
   (async function init() {
     try {
-      IDX = await (await fetch('index.json')).json(); try { DETAILY = await (await fetch('detaily.json?v=' + Date.now())).json(); window.DETAILY = DETAILY; SV.hotove(DETAILY.ao); } catch (e) { console.warn('detaily', e); } try { ORTHO_ROOF = new Set(await (await fetch('omask.json?v=' + GLB_VER)).json()); } catch (e) { } HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
+      IDX = await (await fetch('index.json')).json(); try { DETAILY = await (await fetch('detaily.json?v=' + Date.now())).json(); DETAILY.zem = DETAILY.zem || {}; window.DETAILY = DETAILY; SV.hotove(DETAILY.ao); } catch (e) { console.warn('detaily', e); } try { ORTHO_ROOF = new Set(await (await fetch('omask.json?v=' + GLB_VER)).json()); } catch (e) { } HX = (IDX.C - 1) / 2; HY = (IDX.R - 1) / 2; ZR = IDX.ZMAX - IDX.ZMIN; T = IDX.T;
       IDX.tiles.forEach(i => tiles.set(i.name, Object.assign({}, i, { lod: -1, heights: [null, null, null, null], mesh: null, obj: null, tr: null, lm: null, st: null })));
       $('lmsg').textContent = 'Načítavam hrubý terén celého mesta…';
       const all = [...tiles.values()]; await Promise.all(all.map(t => setLOD(t, 3)));
