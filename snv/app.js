@@ -343,9 +343,9 @@ if (dBox.z > 0.0 && duv.x > 0.0 && duv.y > 0.0 && duv.x < 1.0 && duv.y < 1.0) {
   const gl = new THREE.GLTFLoader(); gl.setDRACOLoader(dl);
   let glRad = Promise.resolve();   // obrázky z GLB (modely ich majú aj 240) sa rozbaľujú po častiach, nie všetky v jednej snímke
   gl.register(p => ({ name: 'postupne', loadTexture: i => { const o = glRad.then(() => RY.dych(5)).then(() => ({ q: p.loadTextureImage(i, p.json.images[p.json.textures[i].source], p.textureLoader) })); glRad = o.catch(() => { }); return o.then(r => r.q); } }));
-  const DEFS = { Budova_Strecha: ['RoofNeutral', true, [1, 1, 1]], Budova_Stena: ['PaintedPlaster017', true, [1, 1, 1]], Budova_Panel: ['Panel', true, [1, 1, 1]], Budova_Hala: ['Hala', true, [1, 1, 1]], Budova_Skridla: ['Skridla', true, [1, 1, 1]], Cesta_Asfalt: ['Asphalt031', true, [.5, .5, .52]], Cesta_Makadam: ['Ground081', true, [1, 1, 1]], Chodnik: ['Zamkova', true, [1, 1, 1]], Beton: ['Concrete034', true, [1, 1, 1]], Trat: ['Trat', false, [.9, .9, .9]] };
+  const DEFS = { Budova_Strecha: ['RoofNeutral', true, [1, 1, 1]], Budova_Stena: ['PaintedPlaster017', true, [1, 1, 1]], Budova_Panel: ['Panel', true, [1, 1, 1]], Budova_Hala: ['Hala', true, [1, 1, 1]], Budova_Skridla: ['Skridla', true, [1, 1, 1]], Budova_Drevo: ['Drevo', true, [1, 1, 1]], Cesta_Asfalt: ['Asphalt031', true, [.5, .5, .52]], Cesta_Makadam: ['Ground081', true, [1, 1, 1]], Chodnik: ['Zamkova', true, [1, 1, 1]], Beton: ['Concrete034', true, [1, 1, 1]], Trat: ['Trat', false, [.9, .9, .9]] };
   const ROUGH = new Set(['Asphalt031', 'Concrete034', 'Ground081', 'PaintedPlaster017', 'PavingStones138', 'RoofingTiles014A']);   // 2K ambientCG aj s mapou drsnosti
-  const SPR = { OknoDom: 'okno_dom.png', OknoOkenice: 'okno_okenice.png', Lodzia: 'lodzia.png', Okno: 'okno.png', Dvere: 'dvere.png' };   // OknoDom/Okenice musia byť pred Okno (porovnáva sa začiatok názvu)
+  const SPR = { OknoPas: 'okno_pas.png', OknoKostol: 'okno_kostol.png', Vyklad: 'vyklad.png', Brana: 'brana.png', DvereDrevo: 'dvere_drevo.png', OknoDom: 'okno_dom.png', OknoOkenice: 'okno_okenice.png', Lodzia: 'lodzia.png', Okno: 'okno.png', Dvere: 'dvere.png' };   // OknoDom/Okenice musia byť pred Okno (porovnáva sa začiatok názvu)
   const mtex = new Map();
   function mt(f, srgb) { if (!mtex.has(f)) { const t = RY.textura('tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxA; if (srgb) t.encoding = THREE.sRGBEncoding; mtex.set(f, t); } return mtex.get(f); }
   // strechy farbené z ortofota terénu: len dlaždice s mestským ortofotom (omask.json), v rámci dlaždice podľa masky pokrytia
@@ -388,7 +388,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
         if (/^Znacenie/i.test(m.name)) { m.polygonOffset = true; m.polygonOffsetFactor = -3; m.polygonOffsetUnits = -3; m.side = THREE.DoubleSide; }
         m.metalness = 0; m.roughness = Math.max(m.roughness ?? 1, .7); if (/Voda/i.test(m.name)) VODA.pridaj(m);
         const sk = Object.keys(SPR).find(k => m.name.startsWith(k));
-        if (sk) EMI.add(m);   // okná (ploché okenné sprity) v noci svietia
+        if (sk && !/^(Dvere|Brana)/.test(sk)) EMI.add(m);   // okná (ploché okenné sprity) v noci svietia
         if (sk && !m.userData.s) { m.userData.s = 1; m.map = mt(SPR[sk], true); m.alphaTest = .5; m.color.setRGB(1, 1, 1); m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2; m.needsUpdate = true; }
         const k = Object.keys(DEFS).find(k => m.name.startsWith(k));
         if (k && !m.userData.s) { m.userData.s = 1; const [id, nrm, c] = DEFS[k]; m.map = mt(id + '_Color.jpg', true); if (nrm) { m.normalMap = mt(id + '_NormalGL.jpg', false); m.normalScale.set(.8, .8); } if (ROUGH.has(id) && m.isMeshStandardMaterial) { m.roughnessMap = mt(id + '_Roughness.jpg', false); m.roughness = 1; } m.color.setRGB(c[0], c[1], c[2]); m.needsUpdate = true; }

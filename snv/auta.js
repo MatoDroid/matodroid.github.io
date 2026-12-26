@@ -86,24 +86,31 @@
     N.forEach(r => r.forEach(q => q.normalize())); const uv = ([a, b]) => [a / TX, 1 - b / TX], vloz = (p, nn, u) => { P.push(p.x, p.y, p.z); NO.push(nn.x, nn.y, nn.z); UV.push(...uv(u)); };
     for (const [t, q, j] of FA) { const s = Math.min(j, m - 2 - j), o = q.x > .62 ? 1 : q.x < -.62 ? 2 : s >= horeOd ? 3 : 0; t.forEach(([a, b]) => { const p = R[a][b]; vloz(p, N[a][b], o === 1 ? uvCelo('pred', -p.z, p.y) : o === 2 ? uvCelo('zad', p.z, p.y) : o === 3 ? uvHore(T, p.x, p.z) : uvBok(T, p.x, p.y)); }); }
     [[0, -1], [R.length - 1, 1]].forEach(([i, s]) => { const r = R[i], nn = new THREE.Vector3(s, 0, 0), u = p => s > 0 ? uvCelo('pred', -p.z, p.y) : uvCelo('zad', p.z, p.y); for (let j = 0; j < m / 2 - 1; j++) { const a = r[j], b = r[j + 1], c = r[m - 2 - j], d = r[m - 1 - j]; for (const t of s > 0 ? [[a, d, c], [a, c, b]] : [[a, c, d], [a, b, c]]) t.forEach(p => vloz(p, nn, u(p))); } });
-    // kolesá: čelo s diskom + behúň
+    // kolesá: čelo s diskom + behúň; KO = pre každý vrchol stred kolesa (x, y, z) a či je predné, aby sa jazdiacim autám točili
+    const od = P.length / 3, KO = [];
     const [k1, k2, kr] = T.kol, ns = jemne ? 22 : 8, [oa, ob, os] = OB.kolo, tm = [oa + os * .03, ob + os * .5]; [k1, k2].forEach(x => [1, -1].forEach(sg => { const z = sg * (S.w + .004), bz = sg * (S.w + .012), sr = jemne ? .035 : .02;
       for (let i = 0; i < ns; i++) { const a = i / ns * 6.2832, b = (i + 1) / ns * 6.2832, V = (g, r, q) => new THREE.Vector3(x + Math.cos(g) * r, kr + Math.sin(g) * r, q), W = (g, r) => [oa + os / 2 + Math.cos(g) * os / 2 * r * sg, ob + os / 2 - Math.sin(g) * os / 2 * r], nn = new THREE.Vector3(0, 0, sg), na = new THREE.Vector3(Math.cos(a), Math.sin(a), 0), nb = new THREE.Vector3(Math.cos(b), Math.sin(b), 0);
         const c = V(0, 0, z - sg * .02), t1 = [[c, nn, W(0, 0)], [V(a, kr * .72, z), nn, W(a, .72)], [V(b, kr * .72, z), nn, W(b, .72)]], t2 = [[V(a, kr * .72, bz), nn, W(a, .72)], [V(a, kr - sr, bz), nn, W(a, .95)], [V(b, kr - sr, bz), nn, W(b, .95)], [V(b, kr * .72, bz), nn, W(b, .72)]], t3 = [[V(a, kr - sr, bz), nn, tm], [V(a, kr, z - sg * .03), na, tm], [V(b, kr, z - sg * .03), nb, tm], [V(b, kr - sr, bz), nn, tm]], t4 = [[V(a, kr, z - sg * .03), na, tm], [V(a, kr, z - sg * .2), na, tm], [V(b, kr, z - sg * .2), nb, tm], [V(b, kr, z - sg * .03), nb, tm]];
         const T3 = (q, r, s) => (sg > 0 ? [q, r, s] : [q, s, r]).forEach(v => vloz(...v)); T3(...t1); for (const t of jemne ? [t2, t3, t4] : [t2]) { T3(t[0], t[1], t[2]); T3(t[0], t[2], t[3]); } } }));
+    for (let i = 0; i < P.length / 3; i++) { if (i < od) { KO.push(0, 0, 0, 0); continue; } const x = P[i * 3], pr = Math.abs(x - k2) < Math.abs(x - k1); KO.push(pr ? k2 : k1, kr, Math.sign(P[i * 3 + 2]) * (S.w - .1), pr ? 2 : 1); }
     // spätné zrkadlá
     if (jemne) [1, -1].forEach(sg => { const g = new THREE.SphereGeometry(1, 10, 7).toNonIndexed(), p = g.attributes.position, nn = g.attributes.normal, x = T.kap - .28, yy = S.pas(x) + .10, zz = S.w + .06, lak = uvBok(T, T.dv[1] + .5, T.pas - .3), sk = [oa + os * .04, ob + os * .5]; for (let i = 0; i < p.count; i += 3) { const zadna = nn.getX(i) + nn.getX(i + 1) + nn.getX(i + 2) < -2.1; for (let k = i; k < i + 3; k++) vloz(new THREE.Vector3(x + Math.max(-.045, p.getX(k) * .085), yy + p.getY(k) * .072, sg * (zz + p.getZ(k) * .105)), new THREE.Vector3(nn.getX(k), nn.getY(k), nn.getZ(k)), zadna ? sk : lak); } });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NO, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); return g;
+    while (KO.length < P.length / 3 * 4) KO.push(0, 0, 0, 0);
+    const g = new THREE.BufferGeometry(); g.setAttribute('kol', new THREE.Float32BufferAttribute(KO, 4)); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NO, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2)); return g;
   }
   // odraz: jednoduchá obloha a tmavší obzor so zástavbou
   function odraz() { const S = 64, st = (kr) => { const c = document.createElement('canvas'); c.width = c.height = S; kr(c.getContext('2d')); return c; }, bok = st(x => { const g = x.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#9fb6cc'); g.addColorStop(.40, '#dfe6ea'); g.addColorStop(.47, '#8d8a84'); g.addColorStop(.56, '#4c4a47'); g.addColorStop(1, '#2c2c2d'); x.fillStyle = g; x.fillRect(0, 0, S, S); }), h = st(x => { x.fillStyle = '#93adc8'; x.fillRect(0, 0, S, S); }), d = st(x => { x.fillStyle = '#2c2c2d'; x.fillRect(0, 0, S, S); }); const t = new THREE.CubeTexture([bok, bok, h, d, bok, bok]); t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; return t; }
   const DEN = { value: 1 };
-  function material(tx, env) {
-    const m = new THREE.MeshPhongMaterial({ map: tx[0], envMap: env, combine: THREE.MixOperation, reflectivity: 1, shininess: 120, specular: 0x222222, side: THREE.DoubleSide });
+  function material(tx, env, uKol) {      // uKol = {value: Vector2(otočenie kolies, natočenie predných)} pre jazdiace auto
+    const m = new THREE.MeshPhongMaterial({ map: tx[0], envMap: env, combine: THREE.MixOperation, reflectivity: 1, shininess: 120, specular: 0x222222, side: THREE.DoubleSide, transparent: true, blending: THREE.NoBlending });      // nepriehľadné, ale kreslené až po svetle lámp na zemi (to je 30 cm nad ňou a presvitalo cez kolesá)
     m.onBeforeCompile = s => { s.uniforms.uMaska = { value: tx[1] }; s.uniforms.uDen = DEN; s.vertexShader = s.vertexShader.replace('#include <color_vertex>', '#ifdef USE_INSTANCING_COLOR\nvLak = instanceColor.xyz;\n#else\nvLak = vec3(1.0);\n#endif').replace('#include <common>', '#include <common>\nvarying vec3 vLak;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLak; uniform sampler2D uMaska; uniform float uDen; vec4 mk;').replace('#include <color_fragment>', 'mk = texture2D(uMaska, vUv); diffuseColor.rgb *= mix(vec3(1.0), vLak, mk.r);')
         .replace('#include <specularmap_fragment>', 'float specularStrength = mk.g * 1.4;').replace('#include <envmap_fragment>', 'specularStrength = mk.g * uDen * (mk.r > 0.5 ? 0.13 : 0.10) + uDen * mk.g * ((mk.r > 0.5 ? 0.55 : 0.34) * pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 3.0));\n#include <envmap_fragment>'); };
-    m.customProgramCacheKey = () => 'auto2'; return m;
+    if (uKol) { const zak = m.onBeforeCompile; m.onBeforeCompile = s => { zak(s); s.uniforms.uKol = uKol; s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+attribute vec4 kol; uniform vec2 uKol;
+vec3 otoc(vec3 p){ float c = cos(uKol.x), d = sin(uKol.x); p = vec3(c * p.x + d * p.y, c * p.y - d * p.x, p.z); if (kol.w > 1.5) { c = cos(uKol.y); d = sin(uKol.y); p = vec3(c * p.x + d * p.z, p.y, c * p.z - d * p.x); } return p; }`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nif (kol.w > 0.5) objectNormal = otoc(objectNormal);').replace('#include <begin_vertex>', '#include <begin_vertex>\nif (kol.w > 0.5) transformed = kol.xyz + otoc(transformed - kol.xyz);'); }; }
+    m.customProgramCacheKey = () => uKol ? 'auto2k' : 'auto2'; return m;
   }
   const lin = c => Math.pow(c / 255, 2.2);
   function farba(c, i) {      // lak z fotky: vyčistiť šum, prefotená biela a čierna na skutočné laky
@@ -113,12 +120,12 @@
   }
   async function start() {
     while (!(window.__app && __app.heightAt && __app.scene)) await new Promise(r => setTimeout(r, 300));
-    const A = __app, env = odraz(), ZA = TVAR.map(T => { const S = tvar(T); return { T, blizko: geo(T, S, true), daleko: geo(T, S, false), mat: material(textura(T, S), env) }; });
+    const A = __app, env = odraz(), ZA = TVAR.map(T => { const S = tvar(T); const tx = textura(T, S); return { T, blizko: geo(T, S, true), daleko: geo(T, S, false), mat: material(tx, env), jazda: u => material(tx, env, u) }; });
     const druh = (d, i) => { const l = d[3] - .25, h = (i * 2654435761 >>> 0) / 4294967296; return d[6] || l > 5.15 ? 5 : l < 3.95 ? 0 : l < 4.4 ? (h < .62 ? 1 : 4) : l < 4.95 ? (h < .38 ? 2 : h < .62 ? 3 : h < .88 ? 4 : 1) : (h < .5 ? 2 : 3); };
     while (!window.DETAILY) await new Promise(r => setTimeout(r, 300));
     const DL = Object.keys(DETAILY.auta).map(n => ({ n, q: null, uroven: 9, D: null }));
     const mk = (g, m, n, tien) => { const o = new THREE.InstancedMesh(g, m, n); o.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);      // hneď na začiatku, inak ju grafika nepripojí (čierne autá)
-      o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = tien; o.receiveShadow = true; o.name = 'auta'; o.userData.rlOwn = true; A.scene.add(o); return o; };
+      o.count = 0; o.visible = false; o.frustumCulled = false; o.castShadow = tien; o.receiveShadow = true; o.name = 'auta'; o.renderOrder = 3; o.userData.rlOwn = true; A.scene.add(o); return o; };
     const NB = 200, ND = 1500, I = ZA.map(z => [mk(z.blizko, z.mat, NB, true), mk(z.daleko, z.mat, ND, false)]);      // spoločné siete pre všetky dlaždice; tieň len blízkym, vzdialeným stačí tieň z fotky
     KON.push(...I.flat()); Object.assign(window.AUTA, { ZA, mk });      // tvary pre jazdiace autá (premavka.js)
     const X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), DV = new THREE.Vector3(), col = new THREE.Color(); let posl = null, smer = null;
