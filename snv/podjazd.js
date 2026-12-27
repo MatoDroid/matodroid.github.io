@@ -35,7 +35,7 @@ window.PODJAZD = (function () {
       if (Y < walk(e, clamp(s, 0, 95)) - 0.1) line(0.5, 95.2, HW, HW); else { line(0.5, 95.2, out(e, 0.5), out(e, 95.2)); if (a > HW) line(0.5, 95.2, HW + 0.15, HW + 0.15); }
     },
     // fragment terénu: svah vnútri podjazdu sa nekreslí
-    glsl: `{ vec2 pq = vDXZ - vec2(${A[0].toFixed(1)}, ${A[1].toFixed(1)}); float ps = dot(pq, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), pl = dot(pq, vec2(${(-DZ).toFixed(6)}, ${DX.toFixed(6)})); if (ps > 0.6 && ps < 95.0 && pl < 9.7 + 0.0074 * ps && pl > -12.4 + 0.0168 * ps && vDY < (ps < 48.0 ? 37.95 : 38.25)) discard; }\n`,
+    glsl: `{ vec2 pq = vDXZ - vec2(${A[0].toFixed(1)}, ${A[1].toFixed(1)}); float ps = dot(pq, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), pl = dot(pq, vec2(${(-DZ).toFixed(6)}, ${DX.toFixed(6)})); if (ps > 0.6 && ps < 95.0 && pl < 9.7 + 0.0074 * ps && pl > -12.4 + 0.0168 * ps && vDY < 37.45) discard; }\n`,
     build(style) {
       const T = THREE, G = new T.Group(); G.name = 'Podjazd'; const mats = {}, bufs = {};
       const mat = (n, o) => mats[n] || (bufs[n] = { p: [], u: [], c: [], i: [] }, mats[n] = Object.assign(new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.95, metalness: 0, side: T.DoubleSide }, o || {})), { name: n }));
@@ -70,11 +70,11 @@ window.PODJAZD = (function () {
       for (const s of lampS) for (const l of [-3.2, 3.2]) { const y = ceil(s) - 0.06; quad('PodjSvetlo', [X(s - 1.1, l - .14, y), X(s - 1.1, l + .14, y), X(s + 1.1, l + .14, y), X(s + 1.1, l - .14, y)], [[0, 0], [0, 0], [0, 0], [0, 0]], [1, 1, 1, 1]); }
       const box = (s0, s1, l0, l1, y0, y1) => { const c = [X(s0, l0, 0), X(s0, l1, 0), X(s1, l1, 0), X(s1, l0, 0)], at = (q, y) => [q[0], y, q[2]], D = [Math.abs(l1 - l0), Math.abs(s1 - s0)]; for (let i = 0; i < 4; i++) { const p = c[i], q = c[(i + 1) % 4], d = D[i % 2] / 3, h = (y1 - y0) / 3; quad('Beton', [at(p, y0), at(q, y0), at(q, y1), at(p, y1)], [[0, 0], [d, 0], [d, h], [0, h]], [1, 1, 1, 1]); } for (const y of [y0, y1]) quad('Beton', c.map(q => at(q, y)), [[0, 0], [D[0] / 3, 0], [D[0] / 3, D[1] / 3], [0, D[1] / 3]], y === y1 ? [1, 1, 1, 1] : [.7, .7, .7, .7]); };
       // portály: preklad, krídla po stranách, doska pod ulicou nad ústím
-      for (const [s0, s1, y] of [[2.0, 2.6, 38.0], [93.6, 94.2, 38.3]]) {
+      for (const [s0, s1, y] of [[2.0, 2.6, 37.65], [93.6, 94.2, 37.65]]) {
         const ol = out(-1, s0), or = out(1, s0);
         box(s0, s1, -ol - 1.2, or + 1.2, ceil(s0), y + 0.05); box(s0, s1, -ol - 1.2, -ol, 31.5, ceil(s0)); box(s0, s1, or, or + 1.2, 31.5, ceil(s0));
       }
-      box(2.6, 17, -out(-1, 2.6) - 1.2, out(1, 17) + 1.2, ceil(), 38.0); box(79, 93.6, -out(-1, 79) - 1.2, out(1, 93.6) + 1.2, ceil(), 38.3);
+      box(2.6, 17, -out(-1, 2.6) - 1.2, out(1, 17) + 1.2, ceil(), 37.5); box(79, 93.6, -out(-1, 79) - 1.2, out(1, 93.6) + 1.2, ceil(), 37.5);
       for (const n in mats) { const b = bufs[n], g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new T.Float32BufferAttribute(b.c, 3)); g.setIndex(b.i); g.computeVertexNormals(); const m = new T.Mesh(g, mats[n]); m.name = 'Podjazd_' + n; m.castShadow = n === 'Beton'; m.receiveShadow = n !== 'PodjSvetlo'; G.add(m); }
       if (style) style(G); return G;
     } };
