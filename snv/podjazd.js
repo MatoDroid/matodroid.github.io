@@ -11,18 +11,26 @@ window.PODJAZD = (function () {
   // chodníky po oboch stranách, asi 2 m nad cestou (OSM tunely 158438630 vpravo a 593470379 vľavo); na koncoch nadväzujú na terén
   const out = (e, s) => { const t = clamp(s / 95, 0, 1); return e > 0 ? 9.6 + 0.7 * t : 12.3 - 1.6 * t; };   // vonkajšia hrana (e: +1 vpravo, -1 vľavo)
   const walk = (e, s) => { return 33.7 + (floor(s) + 2 - 33.7) * ss(0, 12, s); };
+  // dostavba chodníkov pred ústiami: OSM chodník sa začína až 0-4 m za koncom tunela, medzeru vypĺňal svah
+  // e = strana, s0 -> s1 pozdĺž, i = vnútorná a o = vonkajšia hrana, y = výška, h = horný okraj oporného múru proti svahu
+  const PLO = [
+    { e: 1, s0: 95.2, s1: 99.8, i: [6.9, 8.3], o: [10.3, 10.15], y: [34.56, 34.57], h: [37.65, 35.3] },
+    { e: -1, s0: 95.2, s1: 98.6, i: [6.9, 8.95], o: [10.7, 10.95], y: [34.56, 34.6], h: [0, 0] },
+    { e: 1, s0: 0.05, s1: -2.6, i: [6.9, 7.7], o: [9.6, 9.55], y: [33.74, 33.87], h: [0, 0] },
+    { e: -1, s0: 0.05, s1: -4.8, i: [6.9, 10.4], o: [12.3, 12.3], y: [33.74, 33.91], h: [36.2, 34.3] }];
+  const plo = (s, l) => { for (const q of PLO) { const t = (s - q.s0) / (q.s1 - q.s0), a = l * q.e; if (t >= 0 && t <= 1 && a > q.i[0] + (q.i[1] - q.i[0]) * t && a < q.o[0] + (q.o[1] - q.o[0]) * t) return q.y[0] + (q.y[1] - q.y[0]) * t; } return NaN; };
   const P = { A, B, L, DX, DZ, HW, loc, floor, ceil,
     out, walk,
     // výška vozovky alebo chodníka v podjazde pre niekoho vo výške y; NaN = nie je v podjazde
     at(x, z, y) {
-      const [s, l] = loc(x, z), a = Math.abs(l), e = l > 0 ? 1 : -1; if (!(s > 0 && s < 95.4) || y >= ceil(s) - 0.4) return NaN;
+      const [s, l] = loc(x, z), a = Math.abs(l), e = l > 0 ? 1 : -1, pl = plo(s, l); if (pl === pl && y > pl - 0.9 && y < pl + 2.3) return pl; if (!(s > 0 && s < 95.4) || y >= ceil(s) - 0.4) return NaN;
       if (a > HW && a < out(e, s) + 0.3 && y > walk(e, s) - 0.9) return walk(e, s);
       return a < HW + 0.7 ? floor(s, l) : NaN;
     },
     // smie chodec z (x, z) vo výške y urobiť krok do (nx, nz)? z chodníka sa nedá spadnúť a z cesty vyliezť
     step(x, z, y, nx, nz) {
       if (P.at(x, z, y) !== P.at(x, z, y)) return true; const [, l] = loc(x, z), [ns, nl] = loc(nx, nz); if (ns <= 0.3 || ns >= 95) return true;
-      const e = l > 0 ? 1 : -1; return Math.abs(l) > HW && y > walk(e, ns) - 0.9 ? nl * e > HW + 0.3 && nl * e < out(e, ns) - 0.25 : Math.abs(nl) < HW - 0.3;
+      const e = l > 0 ? 1 : -1; if (P.at(nx, nz, y) === plo(ns, nl)) return true; return Math.abs(l) > HW && y > walk(e, ns) - 0.9 ? nl * e > HW + 0.3 && nl * e < out(e, ns) - 0.25 : Math.abs(nl) < HW - 0.3;
     },
     // doska nad ústiami (terén je tam vystrihnutý); NaN = mimo
     top(x, z, y) { const [s, l] = loc(x, z); return (s > 2.4 && s < 17 || s > 79 && s < 93.6) && l < out(1, s) + 1.2 && l > -out(-1, s) - 1.2 && y > ceil(s) - 0.4 ? deck(s) : NaN; },
@@ -35,7 +43,8 @@ window.PODJAZD = (function () {
       if (Y < walk(e, clamp(s, 0, 95)) - 0.1) line(0.5, 95.2, HW, HW); else { line(0.5, 95.2, out(e, 0.5), out(e, 95.2)); if (a > HW) line(0.5, 95.2, HW + 0.15, HW + 0.15); }
     },
     // fragment terénu: svah vnútri podjazdu sa nekreslí
-    glsl: `{ vec2 pq = vDXZ - vec2(${A[0].toFixed(1)}, ${A[1].toFixed(1)}); float ps = dot(pq, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), pl = dot(pq, vec2(${(-DZ).toFixed(6)}, ${DX.toFixed(6)})); if (ps > 0.6 && ps < 95.0 && pl < 9.7 + 0.0074 * ps && pl > -12.4 + 0.0168 * ps && vDY < 37.45) discard; }\n`,
+    glsl: `{ vec2 pq = vDXZ - vec2(${A[0].toFixed(1)}, ${A[1].toFixed(1)}); float ps = dot(pq, vec2(${DX.toFixed(6)}, ${DZ.toFixed(6)})), pl = dot(pq, vec2(${(-DZ).toFixed(6)}, ${DX.toFixed(6)})); if (ps > 0.6 && ps < 95.0 && pl < 9.7 + 0.0074 * ps && pl > -12.4 + 0.0168 * ps && vDY < 37.45) discard;
+` + PLO.map(q => { const f = v => v.toFixed(4), t = `((ps - ${f(q.s0)}) / ${f(q.s1 - q.s0)})`; return `if (${t} > -0.1 && ${t} < 0.97 && ${q.e > 0 ? 'pl' : '-pl'} > mix(${f(q.i[0])}, ${f(q.i[1])}, ${t}) && ${q.e > 0 ? 'pl' : '-pl'} < mix(${f(q.o[0])}, ${f(q.o[1])}, ${t}) + 0.15 && vDY < 37.45) discard;`; }).join('\n') + ` }\n`,
     build(style) {
       const T = THREE, G = new T.Group(); G.name = 'Podjazd'; const mats = {}, bufs = {};
       const mat = (n, o) => mats[n] || (bufs[n] = { p: [], u: [], c: [], i: [] }, mats[n] = Object.assign(new T.MeshStandardMaterial(Object.assign({ vertexColors: true, roughness: 0.95, metalness: 0, side: T.DoubleSide }, o || {})), { name: n }));
@@ -43,7 +52,7 @@ window.PODJAZD = (function () {
       const lampS = []; for (let s = 6; s < 92; s += 8) lampS.push(s);
       const lum = s => { const out = Math.max(1 - ss(0, 20, s), ss(76, 95, s)); let g = 0; for (const q of lampS) g += Math.exp(-((s - q) ** 2) / 14); return clamp(0.3 + 0.34 * Math.min(1, g) + 0.62 * out, 0, 1); };
       function quad(n, P4, uv, k) { const b = bufs[n], o = b.p.length / 3; P4.forEach((q, i) => { b.p.push(...q); b.u.push(...uv[i]); b.c.push(k[i], k[i], k[i]); }); b.i.push(o, o + 1, o + 2, o, o + 2, o + 3); }
-      mat('Cesta_Asfalt'); mat('Beton'); mat('PodjBiela', { color: 0xf2f2ee, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); mat('PodjSvetlo', { color: 0xffffff, emissive: 0xfff1d6, emissiveIntensity: 1.6 }); mat('PodjPas', { color: 0xc9ccc8 }); mat('PodjZabradlie', { color: 0x4d5a55, roughness: 0.6 });
+      mat('Cesta_Asfalt'); mat('Beton'); mat('Chodnik'); mat('PodjBiela', { color: 0xf2f2ee, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); mat('PodjSvetlo', { color: 0xffffff, emissive: 0xfff1d6, emissiveIntensity: 1.6 }); mat('PodjPas', { color: 0xc9ccc8 }); mat('PodjZabradlie', { color: 0x4d5a55, roughness: 0.6 });
       const N = 48, S = i => i * 95.2 / N, W = 6.6;
       for (let i = 0; i < N; i++) {
         const a = S(i), b = S(i + 1), ka = lum(a), kb = lum(b), LL = [-W, -5, 0, 5, W];
@@ -55,7 +64,7 @@ window.PODJAZD = (function () {
           quad('Beton', [X(a, v, fa + h), X(b, v, fb + h), X(b, v, wb), X(a, v, wa)], [[a / 3, 0], [b / 3, 0], [b / 3, .7], [a / 3, .7]], [ka * .8, kb * .8, kb, ka]);   // oporný múr
           quad('PodjPas', [X(a, v - e * .02, fa + 1.0), X(b, v - e * .02, fb + 1.0), X(b, v - e * .02, fb + 1.35), X(a, v - e * .02, fa + 1.35)], [[0, 0], [0, 0], [0, 0], [0, 0]], [ka, kb, kb, ka]);
           quad('PodjPas', [X(a, v - e * .1, wa - .12), X(b, v - e * .1, wb - .12), X(b, v - e * .1, wb + .04), X(a, v - e * .1, wa + .04)], [[0, 0], [0, 0], [0, 0], [0, 0]], [ka, kb, kb, ka]);   // rímsa
-          quad('Beton', [X(a, v - e * .1, wa + .04), X(b, v - e * .1, wb + .04), X(b, ob, wb + .04), X(a, oa, wa + .04)], [[a / 2, 0], [b / 2, 0], [b / 2, 1.5], [a / 2, 1.5]], [ka, kb, kb, ka]);   // chodník
+          quad('Chodnik', [X(a, v - e * .1, wa + .04), X(b, v - e * .1, wb + .04), X(b, ob, wb + .04), X(a, oa, wa + .04)], [[a / 2, 0], [b / 2, 0], [b / 2, 1.5], [a / 2, 1.5]], [ka, kb, kb, ka]);   // chodník
           quad('Beton', [X(a, oa, wa), X(b, ob, wb), X(b, ob, cb), X(a, oa, ca)], [[a / 3, 0], [b / 3, 0], [b / 3, 1], [a / 3, 1]], [ka * .8, kb * .8, kb, ka]);   // vonkajšia stena
           const rl = v + e * .1;
           for (const [y0, y1] of [[1.0, 1.08], [0.52, 0.58]]) quad('PodjZabradlie', [X(a, rl, wa + y0), X(b, rl, wb + y0), X(b, rl, wb + y1), X(a, rl, wa + y1)], [[0, 0], [0, 0], [0, 0], [0, 0]], [ka, kb, kb, ka]);
@@ -65,6 +74,23 @@ window.PODJAZD = (function () {
       }
       // čelá chodníkov na oboch koncoch, aby pod doskou nebolo vidieť dieru
       for (const q of [0.05, 95.2]) for (const e of [-1, 1]) { const v = e * HW, o = e * (out(e, q) + 1.2), y = walk(e, q) + 0.04, y0 = floor(q, v) - 0.3; quad('Beton', [X(q, v, y0), X(q, o, y0), X(q, o, y), X(q, v, y)], [[0, 0], [1.5, 0], [1.5, .7], [0, .7]], [lum(q), lum(q), lum(q), lum(q)]); }
+      for (const q of PLO) {
+        const n = 6, m = (a, t) => a[0] + (a[1] - a[0]) * t, e = q.e;
+        for (let k = 0; k < n; k++) {
+          const t = k / n, u = (k + 1) / n, a = q.s0 + (q.s1 - q.s0) * t, b = q.s0 + (q.s1 - q.s0) * u, ia = m(q.i, t), ib = m(q.i, u), oa = m(q.o, t), ob = m(q.o, u), ya = m(q.y, t), yb = m(q.y, u), one = [1, 1, 1, 1], nul = [[0, 0], [0, 0], [0, 0], [0, 0]];
+          quad('Chodnik', [X(a, e * (ia - .1), ya), X(b, e * (ib - .1), yb), X(b, e * ob, yb), X(a, e * oa, ya)], [[a / 2, ia / 2], [b / 2, ib / 2], [b / 2, ob / 2], [a / 2, oa / 2]], one);
+          quad('Beton', [X(a, e * ia, 31.9), X(b, e * ib, 31.9), X(b, e * ib, yb), X(a, e * ia, ya)], [[a / 3, 0], [b / 3, 0], [b / 3, .8], [a / 3, .8]], [.85, .85, 1, 1]);   // oporný múr k ceste
+          if (k === n - 1) quad('Beton', [X(b, e * ib, 31.9), X(b, e * ob, 31.9), X(b, e * ob, yb), X(b, e * ib, yb)], [[0, 0], [.6, 0], [.6, .8], [0, .8]], one);   // čelo
+          quad('PodjPas', [X(a, e * (ia - .1), ya - .16), X(b, e * (ib - .1), yb - .16), X(b, e * (ib - .1), yb), X(a, e * (ia - .1), ya)], nul, one);
+          for (const [y0, y1] of [[1.0, 1.08], [0.52, 0.58]]) quad('PodjZabradlie', [X(a, e * (ia + .1), ya + y0), X(b, e * (ib + .1), yb + y0), X(b, e * (ib + .1), yb + y1), X(a, e * (ia + .1), ya + y1)], nul, one);
+          if (k % 2 === 1 || k === n - 1) quad('PodjZabradlie', [X(b, e * (ib + .1), yb), X(b - .07, e * (ib + .1), yb), X(b - .07, e * (ib + .1), yb + 1.08), X(b, e * (ib + .1), yb + 1.08)], nul, one);
+          if (q.h[0]) { const ha = m(q.h, t), hb = m(q.h, u);   // oporný múr proti svahu
+            quad('Beton', [X(a, e * oa, ya - .4), X(b, e * ob, yb - .4), X(b, e * ob, hb), X(a, e * oa, ha)], [[a / 3, 0], [b / 3, 0], [b / 3, hb / 3 - 11], [a / 3, ha / 3 - 11]], one);
+            quad('Beton', [X(a, e * oa, ha), X(b, e * ob, hb), X(b, e * (ob + .3), hb), X(a, e * (oa + .3), ha)], [[a / 3, 0], [b / 3, 0], [b / 3, .1], [a / 3, .1]], one);
+            quad('Beton', [X(a, e * (oa + .3), ya - .4), X(b, e * (ob + .3), yb - .4), X(b, e * (ob + .3), hb), X(a, e * (oa + .3), ha)], [[a / 3, 0], [b / 3, 0], [b / 3, hb / 3 - 11], [a / 3, ha / 3 - 11]], one);
+            if (k === n - 1) quad('Beton', [X(b, e * ob, yb - .4), X(b, e * (ob + .3), yb - .4), X(b, e * (ob + .3), hb), X(b, e * ob, hb)], [[0, 0], [.1, 0], [.1, .4], [0, .4]], one); }
+        }
+      }
       const strip = (a, b, l, w) => { const n = Math.max(1, Math.round((b - a) / 2)); for (let i = 0; i < n; i++) { const p = a + (b - a) * i / n, q = a + (b - a) * (i + 1) / n, y = 0.02; quad('PodjBiela', [X(p, l - w, floor(p, l) + y), X(p, l + w, floor(p, l) + y), X(q, l + w, floor(q, l) + y), X(q, l - w, floor(q, l) + y)], [[0, 0], [0, 0], [0, 0], [0, 0]], [lum(p), lum(p), lum(q), lum(q)]); } };
       strip(0.3, 95, -0.14, 0.06); strip(0.3, 95, 0.14, 0.06); for (const e of [-1, 1]) { strip(0.3, 95, e * 6.35, 0.08); for (let s = 2; s < 92; s += 9) strip(s, s + 3, e * 3.2, 0.06); }
       for (const s of lampS) for (const l of [-3.2, 3.2]) { const y = ceil(s) - 0.06; quad('PodjSvetlo', [X(s - 1.1, l - .14, y), X(s - 1.1, l + .14, y), X(s + 1.1, l + .14, y), X(s + 1.1, l - .14, y)], [[0, 0], [0, 0], [0, 0], [0, 0]], [1, 1, 1, 1]); }
