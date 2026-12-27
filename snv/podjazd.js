@@ -18,12 +18,17 @@ window.PODJAZD = (function () {
     { e: -1, s0: 95.2, s1: 98.6, i: [6.9, 8.95], o: [10.7, 10.95], y: [34.56, 34.6], h: [0, 0] },
     { e: 1, s0: 0.05, s1: -2.6, i: [6.9, 7.7], o: [9.6, 9.55], y: [33.74, 33.87], h: [0, 0] },
     { e: -1, s0: 0.05, s1: -4.8, i: [6.9, 10.4], o: [12.3, 12.3], y: [33.74, 33.91], h: [36.2, 34.3] }];
+  // chodníky z mapy na hrane svahu pri ceste [s, l, výška]: chodec ide po dlažbe, nie po svahu pod ňou
+  const PAS = [
+    [[-36.5, 8.97, 37.29], [-32.2, 8.94, 37.19], [-28.2, 8.92, 36.94], [-24.2, 8.91, 36.56], [-20.2, 8.88, 36], [-16.3, 8.84, 35.42], [-12.3, 8.79, 34.98], [-8.3, 8.72, 34.45], [-6.3, 8.67, 34.22], [-4.3, 8.63, 34.02], [-2.3, 8.59, 33.89], [0.1, 8.55, 33.82]],
+    [[98.9, 9.23, 34.55], [102.8, 9.38, 34.51], [104.8, 9.78, 34.49], [106.7, 10.27, 34.48], [108.7, 10.76, 34.53], [110.6, 11.25, 34.67], [112.5, 11.74, 34.85]]];
+  const pas = (s, l) => { for (const c of PAS) for (let k = 1; k < c.length; k++) { const p = c[k - 1], q = c[k]; if (s < p[0] || s > q[0]) continue; const t = (s - p[0]) / (q[0] - p[0]); if (Math.abs(l - p[1] - (q[1] - p[1]) * t) < 1) return p[2] + (q[2] - p[2]) * t + 0.03; } return NaN; };
   const plo = (s, l) => { for (const q of PLO) { const t = (s - q.s0) / (q.s1 - q.s0), a = l * q.e; if (t >= 0 && t <= 1 && a > q.i[0] + (q.i[1] - q.i[0]) * t && a < q.o[0] + (q.o[1] - q.o[0]) * t) return q.y[0] + (q.y[1] - q.y[0]) * t; } return NaN; };
   const P = { A, B, L, DX, DZ, HW, loc, floor, ceil,
     out, walk,
     // výška vozovky alebo chodníka v podjazde pre niekoho vo výške y; NaN = nie je v podjazde
     at(x, z, y) {
-      const [s, l] = loc(x, z), a = Math.abs(l), e = l > 0 ? 1 : -1, pl = plo(s, l); if (pl === pl && y > pl - 0.9 && y < pl + 2.3) return pl; if (!(s > 0 && s < 95.4) || y >= ceil(s) - 0.4) return NaN;
+      const [s, l] = loc(x, z), a = Math.abs(l), e = l > 0 ? 1 : -1, p0 = plo(s, l), pl = p0 === p0 ? p0 : pas(s, l); if (pl === pl && y > pl - 0.9 && y < pl + 2.3) return pl; if (!(s > 0 && s < 95.4) || y >= ceil(s) - 0.4) return NaN;
       if (a > HW && a < out(e, s) + 0.3 && y > walk(e, s) - 0.9) return walk(e, s);
       return a < HW + 0.7 ? floor(s, l) : NaN;
     },
