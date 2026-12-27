@@ -2211,7 +2211,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
         view: { get yaw() { return yaw; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }
       });
       if (window.__hraInit) window.__hraInit({
-        $, scene, camera, renderer, tiles, heightAt, sun, target: controls.target, CAR, BUS, DZ, SM, MLOAD, loadGLB, rectDist, resize, enterWalk, exitWalk, snap: carSnap, keys: () => keys, clearKeys: () => { keys = {}; }, drag: () => drag, touch: () => TOUCH,
+        $, scene, camera, renderer, tiles, heightAt, sun, target: controls.target, stred: { HX, HY }, CAR, BUS, DZ, SM, MLOAD, loadGLB, rectDist, resize, enterWalk, exitWalk, snap: carSnap, keys: () => keys, clearKeys: () => { keys = {}; }, drag: () => drag, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }, detail: () => detail, setDetail: v => { detail = v; }, refresh: () => { lastUpd = 0; DZ.last = 0; },
         where: () => { const d = camera.getWorldDirection(new THREE.Vector3()), p = walk ? camera.position : pick({ clientX: innerWidth / 2, clientY: innerHeight / 2 }) || controls.target; return { x: p.x, z: p.z, h: Math.atan2(-d.z, d.x) }; }
       });
