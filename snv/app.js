@@ -1957,7 +1957,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     const on = SM.mode === 'add' || SM.mode === 'move' || $('sem').style.display === 'block' || !!window.__orto;   // ostré ortofoto pri otvorenom paneli Semafory
     const mesto = window.__ortoMesto !== false;   // false = namiesto mestského 10 cm ostáva štátna ortofotomozaika (ÚGKK) pod editorom
     if (ORT.mesh) { ORT.mesh.visible = on; ORT.mesh.material.depthTest = !window.__ortoTop; }
-    const hideRoads = on && !mesto;   // režim ÚGKK v editore: cesty z 3D modelu skryť (prekrývajú štátne ortofoto)
+    const hideRoads = on && !mesto && !window.__ortoOba;   // režim ÚGKK v editore: cesty z 3D modelu skryť (prekrývajú štátne ortofoto)
     if (hideRoads !== ORT_HIDE_ROADS) { ORT_HIDE_ROADS = hideRoads; tiles.forEach(t => { if (t.obj) showParts(t.obj); }); }
     if (!on) return;   // v editore zhora je ortofoto nad cestami, strechami aj hrubým terénom
     const cx = controls.target.x, cy = -controls.target.z;
@@ -1980,14 +1980,22 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     if (ORT.mesh) { scene.remove(ORT.mesh); ORT.mesh.geometry.dispose(); ORT.mesh.material.map.dispose(); ORT.mesh.material.dispose(); }
     ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, depthTest: !window.__ortoTop, transparent: !!window.__ortoOba }));
     ORT.mesh.renderOrder = window.__ortoOba ? 50 : 5; scene.add(ORT.mesh);
+    if (window.__ortoOba) {   // režim čiar: obe fotky naraz v pamäti, prepína ich window.__ortoZloz() bez sťahovania (__ortoUgkk = len ÚGKK, inak mesto a pod ním ÚGKK)
+      const [mc, mx] = cvs(W, H); let ui = null, cas = 0;
+      const zloz = window.__ortoZloz = () => { cas = 0; if (gen !== ORT.gen) return; x.clearRect(0, 0, W, H); if (ui) x.drawImage(ui, 0, 0, W, H); if (!window.__ortoUgkk) x.drawImage(mc, 0, 0); tex.needsUpdate = true; }, neskor = () => { if (!cas) cas = setTimeout(zloz, 80); };
+      for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { if (gen === ORT.gen) { mx.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); neskor(); } }; im.src = OURL + OZ + '/' + ty + '/' + tx; }
+      const bb = `BBOX=${tx0 * 256 * RES20 - MERC0},${MERC0 - (ty1 + 1) * 256 * RES20},${(tx1 + 1) * 256 * RES20 - MERC0},${MERC0 - ty0 * 256 * RES20}&WIDTH=${W}&HEIGHT=${H}`; window.__ortoStavU = 'nacitava';
+      getImg(`${ZWMS}&${bb}`, true).catch(() => null).then(img => { if (gen !== ORT.gen) return; ui = img; window.__ortoStavU = img ? 'ok' : 'chyba'; zloz(); if (window.__ortoHlas) window.__ortoHlas(); });
+      return;
+    }
     if (mesto) for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = () => { if (gen !== ORT.gen) return; x.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); tex.needsUpdate = true; };
       im.src = OURL + OZ + '/' + ty + '/' + tx;
     }
-    if (!mesto || window.__ortoOba) {   // štátna ortofotomozaika ÚGKK (ZBGIS WMS) pre rovnaký výrez - svetlá aj v nočnom režime (materiál bez tieňovania)
+    if (!mesto) {   // štátna ortofotomozaika ÚGKK (ZBGIS WMS) pre rovnaký výrez - svetlá aj v nočnom režime (materiál bez tieňovania)
       const bb = `BBOX=${tx0 * 256 * RES20 - MERC0},${MERC0 - (ty1 + 1) * 256 * RES20},${(tx1 + 1) * 256 * RES20 - MERC0},${MERC0 - ty0 * 256 * RES20}&WIDTH=${W}&HEIGHT=${H}`;
-      getImg(`${ZWMS}&${bb}`, true).then(img => { if (img && gen === ORT.gen) { x.globalCompositeOperation = mesto ? 'destination-over' : 'source-over'; x.drawImage(img, 0, 0, W, H); x.globalCompositeOperation = 'source-over'; tex.needsUpdate = true; } });   // mestské 10 cm ostáva navrchu
+      getImg(`${ZWMS}&${bb}`, true).then(img => { if (img && gen === ORT.gen) { x.drawImage(img, 0, 0, W, H); tex.needsUpdate = true; } });
     }
   }
   // ---- riadenie: fázy podľa geometrie (osi príjazdov), štandardné medzičasy; čas = hodiny prehliadača (aj zrýchlené)

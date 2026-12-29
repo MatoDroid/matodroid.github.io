@@ -29,7 +29,7 @@ window.__krizInit = function (X) {
     for (const [A, Z] of skryte.get(o) || []) { for (let j = 0; j < Z.length; j += 3) { A.array[Z[j] + 1] = Z[j + 1]; A.array[Z[j] + 2] = Z[j + 2]; } A.needsUpdate = true; const h = spracovane.get(A); if (h) h.delete(o); } skryte.delete(o);
   }
   const nacitaj = async () => { if (!D) { const r = await fetch('krizovatky_znacenie.json?v=' + Date.now()); if (!r.ok) throw new Error('križovatky sa nenačítali'); D = await r.json(); } return D; };
-  const obrys = () => { for (const h of hotove) if (h) h[2].visible = rezim() && !!window.__ortoOba; };   // na leteckej fotke sa kreslia ružovo navrch
+  const obrys = () => { for (const h of hotove) if (h) h[2].visible = rezim() && !!window.__ortoOba && !window.__navrhSkry; };   // na leteckej fotke sa kreslia ružovo navrch
   async function krok() {
     if (ide || !treba() && !hotove.some(Boolean)) return; ide = true; const t0 = performance.now(); try {
       await nacitaj();
