@@ -1,10 +1,11 @@
 // Križovatky prečítané z ortofota (praca/128_krizovatka.py -> krizovatky_znacenie.json): asfaltová plocha a čisté tvary značiek položené na terén.
 // Na mape sa ukážu len schválené: mená v OK (zverejnené) alebo schválené v tomto prehliadači (localStorage krizovatky_moje). Ostatné vidno iba v režime „Čiary na ceste“.
 window.__krizInit = function (X) {
-  const T = THREE, { scene, heightAt } = X; let D = null, ide = false; const hotove = [], OK = [];
+  const T = THREE, { scene, heightAt } = X; let D = null, ide = false; const hotove = [], OK = {'zapad': [289, -700], 'levocska': [887, -1739], 'k787_1580': [755, -1559], 'k655_1418': [640, -1415], 'k1022_1936': [998, -1908], 'k1305_2392': [1257, -2382]};   // zverejnené (schválené v hlásení 9): meno -> x, z
   let moje = {}; try { moje = JSON.parse(localStorage.getItem('krizovatky_moje') || '{}'); } catch (e) { }   // meno -> {ok: 0/1, p: poznámka}
-  const rezim = () => !!(window.__ciary && window.__ciary.ON), schvalena = m => moje[m] ? !!moje[m].ok : OK.includes(m), ukaz = m => rezim() || schvalena(m);
-  const treba = () => rezim() || OK.length > 0 || Object.values(moje).some(v => v.ok);
+  for (const m in moje) if (moje[m].ok && OK[m]) delete moje[m];   // už zverejnené netreba znova posielať
+  const rezim = () => !!(window.__ciary && window.__ciary.ON), schvalena = m => moje[m] ? !!moje[m].ok : !!OK[m], ukaz = m => rezim() || schvalena(m);
+  const treba = () => rezim() || Object.values(OK).some(p => Math.hypot(X.target.x - p[0], X.target.z - p[1]) < 700) || Object.entries(moje).some(([m, v]) => v.ok && !OK[m]);   // súbor sa sťahuje až v blízkosti
   const najdi = m => { let r = null; scene.traverse(o => { if (!r && o.isMesh) for (const q of Array.isArray(o.material) ? o.material : [o.material]) if (q.name === m) r = q; }); return r; };
   const o = new T.Vector3();
   function siet(d, dy, mat, vyska) {
@@ -55,8 +56,8 @@ window.__krizInit = function (X) {
   }
   setInterval(krok, 1500);
   return window.__kriz = {
-    hotove, krok, obrys, nacitaj, moje: () => moje, verdikt: m => moje[m] || (OK.includes(m) ? { ok: 1 } : null),
+    hotove, krok, obrys, nacitaj, moje: () => moje, verdikt: m => moje[m] || (OK[m] ? { ok: 1 } : null),
     zoznam: () => (D || []).map(k => { const X = k.obrys.map(p => p[0]), Y = k.obrys.map(p => p[1]), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y); return { m: k.m, x: (a + b) / 2, y: (c + d) / 2, r: Math.max(b - a, d - c) / 2 }; }),
-    nastav(m, v) { if (v) moje[m] = v; else delete moje[m]; try { localStorage.setItem('krizovatky_moje', JSON.stringify(moje)); } catch (e) { } }
+    nastav(m, v) { if (v && !(v.ok && OK[m])) moje[m] = v; else delete moje[m]; try { localStorage.setItem('krizovatky_moje', JSON.stringify(moje)); } catch (e) { } }
   };
 };
