@@ -1967,7 +1967,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     const cs = [[-R, -R], [R, -R], [-R, R], [R, R]].map(([a, b]) => merc(cx + a, cy + b));
     const tx0 = Math.floor(Math.min(...cs.map(c => c[0])) / 256), tx1 = Math.floor(Math.max(...cs.map(c => c[0])) / 256);
     const ty0 = Math.floor(Math.min(...cs.map(c => c[1])) / 256), ty1 = Math.floor(Math.max(...cs.map(c => c[1])) / 256);
-    const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256, [cv, x] = cvs(W, H); x.fillStyle = '#777'; x.fillRect(0, 0, W, H);
+    const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256, [cv, x] = cvs(W, H); if (!window.__ortoOba) { x.fillStyle = '#777'; x.fillRect(0, 0, W, H); }
     const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = maxA;
     const pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), idx = [];
     for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -1978,16 +1978,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
     if (ORT.mesh) { scene.remove(ORT.mesh); ORT.mesh.geometry.dispose(); ORT.mesh.material.map.dispose(); ORT.mesh.material.dispose(); }
-    ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, depthTest: !window.__ortoTop }));
-    ORT.mesh.renderOrder = 5; scene.add(ORT.mesh);
+    ORT.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10, depthTest: !window.__ortoTop, transparent: !!window.__ortoOba }));
+    ORT.mesh.renderOrder = window.__ortoOba ? 50 : 5; scene.add(ORT.mesh);
     if (mesto) for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
       const im = new Image(); im.crossOrigin = 'anonymous';
       im.onload = () => { if (gen !== ORT.gen) return; x.drawImage(im, (tx - tx0) * 256, (ty - ty0) * 256); tex.needsUpdate = true; };
       im.src = OURL + OZ + '/' + ty + '/' + tx;
     }
-    else {   // štátna ortofotomozaika ÚGKK (ZBGIS WMS) pre rovnaký výrez - svetlá aj v nočnom režime (materiál bez tieňovania)
+    if (!mesto || window.__ortoOba) {   // štátna ortofotomozaika ÚGKK (ZBGIS WMS) pre rovnaký výrez - svetlá aj v nočnom režime (materiál bez tieňovania)
       const bb = `BBOX=${tx0 * 256 * RES20 - MERC0},${MERC0 - (ty1 + 1) * 256 * RES20},${(tx1 + 1) * 256 * RES20 - MERC0},${MERC0 - ty0 * 256 * RES20}&WIDTH=${W}&HEIGHT=${H}`;
-      getImg(`${ZWMS}&${bb}`, true).then(img => { if (img && gen === ORT.gen) { x.drawImage(img, 0, 0, W, H); tex.needsUpdate = true; } });
+      getImg(`${ZWMS}&${bb}`, true).then(img => { if (img && gen === ORT.gen) { x.globalCompositeOperation = mesto ? 'destination-over' : 'source-over'; x.drawImage(img, 0, 0, W, H); x.globalCompositeOperation = 'source-over'; tex.needsUpdate = true; } });   // mestské 10 cm ostáva navrchu
     }
   }
   // ---- riadenie: fázy podľa geometrie (osi príjazdov), štandardné medzičasy; čas = hodiny prehliadača (aj zrýchlené)
@@ -2210,6 +2210,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
         $, scene, camera, tiles, heightAt, target: controls.target, BUS, MLOAD, canvas, CAR, LCOL, EYE, busClock, premava, tripEcv, camState, setCam, stop: stopMotion, anim: a => { anim = a; }, enterWalk, exitWalk, look: applyLook, walk: () => walk, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }
       });
+      if (window.__krizInit) window.__krizInit({ scene, heightAt, target: controls.target });
+      if (window.__ciaryInit) window.__ciaryInit({ $, scene, camera, canvas, heightAt, target: controls.target, camState, setCam, stop: stopMotion, walk: () => walk, exitWalk, touch: () => TOUCH, ortUpdate });
       if (window.__hraInit) window.__hraInit({
         $, scene, camera, renderer, tiles, heightAt, sun, target: controls.target, stred: { HX, HY }, walk: () => walk, CAR, BUS, DZ, SM, MLOAD, loadGLB, rectDist, resize, enterWalk, exitWalk, snap: carSnap, keys: () => keys, clearKeys: () => { keys = {}; }, drag: () => drag, touch: () => TOUCH,
         view: { get yaw() { return yaw; }, set yaw(v) { yaw = v; }, get pitch() { return pitch; }, set pitch(v) { pitch = v; } }, detail: () => detail, setDetail: v => { detail = v; }, refresh: () => { lastUpd = 0; DZ.last = 0; },
