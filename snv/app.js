@@ -809,7 +809,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, oc * mix(0.75, 0.56, uSv), om);`)
     return !(tr.d && !tr.d.includes(code)) && !(tr.x && ((tr.x['+'] && !inR(tr.x['+'])) || inR(tr.x['-'])));
   }
   const LCOL = { 1: 0xd62828, 2: 0x1f6fd1, 3: 0x2a9d3a, 4: 0xe08a00, 5: 0x7b3fb0, 7: 0x0097a7, 8: 0xc2185b, 9: 0x5d4037, 10: 0x455a64, 11: 0x9e9d24, 12: 0x3949ab, 14: 0xf4511e, 15: 0x00897b };
-  fetch('mhd.json?v=20261224').then(r => r.ok ? r.json() : null).then(d => {
+  fetch('mhd.json?v=20261229').then(r => r.ok ? r.json() : null).then(d => {
     if (!d) return; BUS.data = d;
     for (const id in d.routes) {   // trasa: body (x, z) + kumulatívna dĺžka
       const c = d.routes[id], n = c.length / 2, P = new Float32Array(n * 2), S = new Float32Array(n);
